@@ -81,14 +81,30 @@ observations = storage.list_observations()
 scenes = storage.list_scenes()
 
 with st.sidebar:
-    st.header("RED EYE workspace")
-    page = st.radio(
-        "Navigate",
-        ["Global overview", "Asset registry", "Satellite intelligence", "Evidence & observations", "API & integrations", "Platform roadmap"],
+    st.header("RED EYE")
+    workspace = st.radio(
+        "Workspace",
+        ["Dashboard", "Monitoring", "Intelligence"],
         label_visibility="collapsed",
     )
+    if workspace == "Dashboard":
+        page = "Global overview"
+    elif workspace == "Monitoring":
+        section = st.radio(
+            "Monitoring",
+            ["Asset registry", "Satellite intelligence"],
+            label_visibility="collapsed",
+        )
+        page = section
+    else:
+        section = st.radio(
+            "Intelligence",
+            ["Evidence & observations", "API & integrations", "Platform roadmap"],
+            label_visibility="collapsed",
+        )
+        page = section
     st.divider()
-    st.caption("Live integrations are explicitly identified. A catalog match is evidence of image availability, not proof of business activity.")
+    st.caption(f"{len(assets)} assets · {len(scenes)} satellite scenes · {len(observations)} evidence records")
 
 if page == "Global overview":
     c1, c2, c3, c4 = st.columns(4)
