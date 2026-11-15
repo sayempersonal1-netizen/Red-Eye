@@ -814,4 +814,4 @@ else:
     )
 
 st.divider()
-st.caption("RED EYE · Intelligence platform foundation · Sentinel-2 STAC discovery connected · AI analysis and cross-source integrations remain under development.")
+st.caption("RED EYE · Global physical-world intelligence · satellite, geospatial and cross-source data ingestion connected · advanced AI analysis and continuous production monitoring are still being built.")
