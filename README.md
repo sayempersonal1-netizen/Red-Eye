@@ -43,6 +43,27 @@ streamlit run app.py
 
 No API key is required for the current public Sentinel-2 catalogue search.
 
+## Persistent production deployment
+
+The Docker Compose stack runs four services:
+
+- **PostGIS:** PostgreSQL with spatial geometry support for the asset registry.
+- **MinIO:** S3-compatible durable storage for GeoTIFF and analysis-report artifacts.
+- **Streamlit app:** RED EYE operator dashboard.
+- **Background worker:** APScheduler-driven cross-source collection and automatic raster monitoring.
+
+For a self-hosted Linux server with Docker Engine and the Compose plugin:
+
+1. Copy `.env.example` to `.env`.
+2. Replace the PostgreSQL and MinIO example passwords with strong unique values. Keep the `.env` file private; never commit it.
+3. Add provider credentials to `.env` as required. Public Earth Search raster analysis does not require Sentinel Hub credentials; Sentinel Hub enables the higher-resolution Process API path.
+4. Start the stack with `docker compose up -d --build`.
+5. Open `http://YOUR_SERVER:8501`. Restrict access with a firewall and HTTPS reverse proxy before exposing it publicly.
+
+The worker defaults to daily collection and daily raster checks to limit provider quota usage. Tune the `REDEYE_MONITOR_*` and `REDEYE_RASTER_*` settings after checking each provider's plan and rate limits. PostgreSQL and MinIO use named Docker volumes for persistence.
+
+**Deployment boundary:** the existing Streamlit Community Cloud instance does not automatically acquire this PostGIS database, MinIO storage or background worker. The Compose stack must be deployed on a persistent server (or equivalent managed services) and its app URL configured separately. The repository contains the deployment configuration; it does not provision a server, DNS, TLS certificate or cloud account.
+
 ## Cross-source data ingestion
 
 The Cross-source data page can retrieve historical Open-Meteo reanalysis (no key), nearby mapped features through OpenStreetMap Overpass (no key), NASA Earthdata CMR HLS granule search, Planet PSScene catalogue search, FRED economic observations, EIA electricity and petroleum benchmark data, Alpha Vantage commodity prices and short AISstream live vessel snapshots when the relevant credentials are configured. Records are normalized and stored against the selected asset with provider, observation time, metric, value, units and metadata. Initial robust median/MAD statistical outlier screening is available after at least six observations per series; it reports a statistical deviation, not proof of an operational event. FRED/EIA observations are macro or jurisdiction-level context and are not represented as facility-specific measurements. AISstream snapshots are bounded live samples, not a complete historical vessel archive. OSM features depend on community mapping completeness.
