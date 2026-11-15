@@ -4,13 +4,14 @@
 Global commercial, industrial, economic, environmental and logistical intelligence. Monitor registered real-world assets and locations, assemble permitted observations, compare them with historical baselines and produce explainable intelligence.
 
 ## Implemented foundation
-- Streamlit interface and global asset map.
-- SQLite asset registry, evidence records and satellite scene catalogue.
-- Element 84 Earth Search STAC API discovery for Sentinel-2 L2A by asset point buffer, date range and cloud-cover threshold.
-- Optional Sentinel Hub OAuth/Process API connector for retrieving RGB Sentinel-2 L2A mosaics around requested observation dates.
-- Automatic two-date image retrieval and deterministic pixel comparison for registered assets when Sentinel Hub credentials are configured.
-- Source-linked scene metadata and CSV exports.
-- Normalized cross-source ingestion and SQLite persistence for Open-Meteo historical weather, OpenStreetMap Overpass mapped infrastructure, FRED economic series, EIA electricity statistics and bounded AISstream live vessel snapshots.
+- Streamlit interface and global asset map, with a seeded global starter asset registry.
+- SQLite local storage or PostgreSQL/PostGIS production storage for assets, evidence, scenes, external observations, alerts and raster-product provenance.
+- Element 84 Earth Search STAC discovery for Sentinel-2 L2A and Landsat Collection 2 imagery.
+- Public COG raster ingestion with reprojection onto a common analysis grid, reflectance scaling, Sentinel-2 SCL/Landsat QA_PIXEL masking and deterministic NDVI/NDWI/NDBI change analysis.
+- Optional Sentinel Hub OAuth/Process API for six-band least-cloud Sentinel-2 mosaics.
+- Local or S3-compatible GeoTIFF and JSON artifact storage, with a separate APScheduler worker for recurring collection, raster comparison and statistical alert screening.
+- Source-linked scene metadata, data-quality reports, candidate alert review and CSV/JSON/Markdown exports.
+- Normalized cross-source ingestion for weather, mapped infrastructure, NASA Earthdata, Planet, FRED, EIA, Alpha Vantage and bounded AISstream snapshots when credentials and provider entitlements are available.
 
 ## Cross-source ingestion
 
@@ -35,12 +36,6 @@ The storage layer supports SQLite for local development and PostgreSQL with Post
 `redeye_raster_pipeline.py` supports both Sentinel Hub Process API mosaics and public STAC COG scene pairs. It persists source GeoTIFFs and JSON change reports to local or S3-compatible object storage, records reproducibility metadata in Postgres/SQLite and writes index/change metrics to the observation store. `redeye_worker.py` runs periodic provider collection and scheduled raster monitoring; when Sentinel Hub OAuth is not configured, it automatically searches public Sentinel-2 scenes and compares the latest scene with a historical reference.
 
 The Docker Compose deployment provides PostgreSQL/PostGIS, MinIO, the Streamlit application and a separate worker. Configure credentials and passwords outside the repository. For internet-facing production, add TLS termination, identity and access management, network restrictions, managed secrets, backups, restore drills, metrics/log aggregation, retention policies and horizontally scalable job orchestration.
-
-## Production runtime
-
-The self-hosted Compose deployment defines a PostGIS database, MinIO S3-compatible object store, Streamlit web process and independent APScheduler worker. The storage layer supports SQLite for lightweight local use and PostgreSQL/PostGIS through `DATABASE_URL`; geospatial point geometry is synchronized from asset longitude/latitude. Large raster products are stored as GeoTIFF objects, while database rows retain provenance and object references.
-
-The worker runs cross-source collection and multispectral monitoring on separate configurable intervals. When Sentinel Hub OAuth is unavailable, it falls back to public Earth Search Sentinel-2 COG scenes and runs raster comparison without a paid imagery API. The public COG path is limited by catalogue availability, source asset accessibility and the selected scene's pixel quality. The Sentinel Hub Process API path is available when an entitled account is configured.
 
 ## Explicit production gaps
 
@@ -78,7 +73,7 @@ The current hosted single-instance Streamlit/SQLite deployment is not a producti
 - API/services: Python services for catalog discovery, ingestion, analysis and reporting.
 - Geospatial: GDAL, Rasterio, GeoPandas, Shapely, PostGIS.
 - Catalog: STAC-compatible discovery and cloud-optimized GeoTIFF assets.
-- Storage: SQLite for prototype; PostgreSQL/PostGIS and object storage for production.
+- Storage: SQLite for local development; PostgreSQL/PostGIS plus S3-compatible object storage for self-hosted production.
 - Processing: scheduled workers and reproducible pipelines.
 - AI: sector-specific detection/segmentation and time-series change models; model registry and evaluation data.
 - Delivery: map tiles, facility profiles, sector dashboards, reports, alerts and audit logs.
