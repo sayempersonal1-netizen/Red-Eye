@@ -274,10 +274,14 @@ def geotiff_bytes(scene):
         for index, name in enumerate(("red", "green", "blue", "nir", "swir"), start=1):
             dataset.write(scene["bands"][name].astype(np.float32), index)
         dataset.write(scene["scl"].astype(np.float32), 6)
-        dataset.set_band_description(1, "B04 red reflectance")
-        dataset.set_band_description(2, "B03 green reflectance")
-        dataset.set_band_description(3, "B02 blue reflectance")
-        dataset.set_band_description(4, "B08 near infrared reflectance")
-        dataset.set_band_description(5, "B11 shortwave infrared reflectance")
-        dataset.set_band_description(6, "SCL scene classification")
+        landsat = "landsat" in str(scene.get("metadata", {}).get("collection", "")).lower()
+        descriptions = (
+            ("SR_B4 red reflectance", "SR_B3 green reflectance", "SR_B2 blue reflectance",
+             "SR_B5 near infrared reflectance", "SR_B6 shortwave infrared reflectance", "QA_PIXEL quality flags")
+            if landsat else
+            ("B04 red reflectance", "B03 green reflectance", "B02 blue reflectance",
+             "B08 near infrared reflectance", "B11 shortwave infrared reflectance", "SCL scene classification")
+        )
+        for band_number, description in enumerate(descriptions, start=1):
+            dataset.set_band_description(band_number, description)
     return output.getvalue()
