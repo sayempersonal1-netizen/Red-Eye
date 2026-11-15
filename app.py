@@ -528,6 +528,33 @@ elif page == "API & integrations":
                 col_label.caption(f"Secret name: `{key_name}`")
 
     st.divider()
+    st.markdown("### Sentinel Hub imagery connector")
+    sh_ids = secrets_manager.get_secret_values("SENTINEL_HUB_CLIENT_ID")
+    sh_secrets = secrets_manager.get_secret_values("SENTINEL_HUB_CLIENT_SECRET")
+    if not sh_ids or not sh_secrets:
+        st.info("Sentinel Hub OAuth client credentials are not configured. Its imagery connector is available when both values are present.")
+    else:
+        sh_working = 0
+        sh_messages = []
+        for index, client_id in enumerate(sh_ids):
+            client_secret = sh_secrets[min(index, len(sh_secrets) - 1)]
+            try:
+                cached_sentinelhub_token(client_id, client_secret)
+                sh_working += 1
+                sh_messages.append(f"OAuth client {index + 1}: authenticated")
+            except Exception as exc:
+                sh_messages.append(f"OAuth client {index + 1}: {type(exc).__name__}")
+        if sh_working:
+            st.success(f"Sentinel Hub authenticated: {sh_working} of {len(sh_ids)} OAuth client(s). Automatic Sentinel-2 image retrieval is enabled.")
+        else:
+            st.error("Sentinel Hub credentials were detected, but authentication failed.")
+        with st.expander("Sentinel Hub connection diagnostics"):
+            for message in sh_messages:
+                st.write(message)
+    st.caption("Uses OAuth client credentials and the Sentinel-2 L2A Process API. Tokens are cached until shortly before expiry; provider quotas and account permissions still apply.")
+    st.markdown("[Sentinel Hub authentication documentation](https://docs.sentinel-hub.com/api/latest/api/overview/authentication/)")
+
+    st.divider()
     st.markdown("### OPIE Earth data connector")
     opie_keys = secrets_manager.get_secret_values("OPIE_API_KEY")
     if not opie_keys:
