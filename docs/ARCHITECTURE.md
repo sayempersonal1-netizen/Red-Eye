@@ -9,9 +9,24 @@ Global commercial, industrial, economic, environmental and logistical intelligen
 - Element 84 Earth Search STAC API discovery for Sentinel-2 L2A by asset point buffer, date range and cloud-cover threshold.
 - Optional Sentinel Hub OAuth/Process API connector for retrieving RGB Sentinel-2 L2A mosaics around requested observation dates.
 - Automatic two-date image retrieval and deterministic pixel comparison for registered assets when Sentinel Hub credentials are configured.
-- Source-linked scene metadata and CSV exports.\n- Normalized cross-source ingestion and SQLite persistence for Open-Meteo historical weather, OpenStreetMap Overpass mapped infrastructure, FRED economic series, EIA electricity statistics and bounded AISstream live vessel snapshots.
+- Source-linked scene metadata and CSV exports.
+- Normalized cross-source ingestion and SQLite persistence for Open-Meteo historical weather, OpenStreetMap Overpass mapped infrastructure, FRED economic series, EIA electricity statistics and bounded AISstream live vessel snapshots.
 
-## Cross-source ingestion\n\n`redeye_data.py` implements provider adapters with explicit source metadata and normalized observations. `external_observations` stores source, timestamp, metric, value, units and JSON provenance, with idempotent upserts per asset. Public Open-Meteo and Overpass connectors require no key; NASA CMR, Planet, FRED, EIA, Alpha Vantage and AISstream use credentials from the central vault. Economic data are contextual at their source geography and must not be relabeled as asset-level measurements. AISstream is a bounded live capture rather than a historical archive.\n\n## Core entities
+## Cross-source ingestion
+
+`redeye_data.py` implements provider adapters with explicit source metadata and normalized observations. `external_observations` stores source, timestamp, metric, value, units and JSON provenance, with idempotent upserts per asset. Public Open-Meteo and Overpass connectors require no key; NASA CMR, Planet, FRED, EIA, Alpha Vantage and AISstream use credentials from the central vault. Economic data are contextual at their source geography and must not be relabeled as asset-level measurements. AISstream is a bounded live capture rather than a historical archive.
+
+## Collection and reporting
+
+`redeye_pipeline.py` orchestrates a best-effort multi-provider collection run for a selected asset. Providers execute independently; successful records are normalized into the external-observation store, while satellite scene metadata is stored in the scene catalogue. The Streamlit control is user-triggered, not a background scheduler.
+
+`redeye_intelligence.py` synthesizes asset reports, checks coordinate/timestamp/numeric/provenance/freshness quality, groups metrics by source and series, and applies the robust median/MAD screening engine. Reports are downloadable as Markdown and JSON. Forecast records are excluded from observed-data freshness and future-observation integrity checks.
+
+## Explicit production gaps
+
+The current hosted single-instance Streamlit/SQLite deployment is not a production-grade global monitoring backend. Durable multi-user operation requires managed PostgreSQL/PostGIS, object storage for raster assets, a persistent job queue and scheduler, worker services, authentication/authorization, monitoring/observability, backups and deployment secrets. Full-resolution raster download, cloud masking, geospatial co-registration, sector-specific computer vision, complete OPIE product integration, event correlation and outbound alert delivery remain unfinished.
+
+## Core entities
 - **Asset:** canonical facility/location identity, sector, type, coordinates, geometry, aliases and monitoring objectives.
 - **AOI:** point, polygon or corridor defining a monitored geography.
 - **Source:** provider, dataset, license/terms, access method and update characteristics.
