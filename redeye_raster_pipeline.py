@@ -38,6 +38,61 @@ def _fetch_usable(token, bbox, target_date, window_days, max_cloud, width, heigh
     raise RuntimeError("No usable satellite mosaic found in fallback windows (" + "; ".join(failures) + ")")
 
 
+def collect_stac_pair(asset, previous_item, current_item, bbox, storage,
+                      object_store=None, width=1024, height=1024, threshold=0.15):
+    """Ingest two public STAC COG scenes, mask QA pixels, compare, and persist artifacts."""
+    import json
+    from datetime import datetime, timezone
+
+    previous = raster.fetch_stac_scene(previous_item, bbox, width, height)
+    current = raster.fetch_stac_scene(current_item, bbox, width, height)
+    if previous["bands"]["red"].shape != current["bands"]["red"].shape:
+        raise ValueError("Selected STAC scenes did not resolve to a common grid.")
+    comparison = raster.compare_multispectral(previous, current, threshold=threshold)
+    store = object_store or ObjectStore()
+    prefix = f"assets/{asset['id']}/earth-search"
+    previous_date = previous["metadata"].get("acquisition_timestamp") or previous["metadata"].get("scene_id")
+    current_date = current["metadata"].get("acquisition_timestamp") or current["metadata"].get("scene_id")
+    previous_ref = store.put_bytes(raster.geotiff_bytes(previous),
+        f"{prefix}/{previous['metadata']['scene_id']}-multispectral.tif", "image/tiff")
+    current_ref = store.put_bytes(raster.geotiff_bytes(current),
+        f"{prefix}/{current['metadata']['scene_id']}-multispectral.tif", "image/tiff")
+    payload = {
+        "asset_id": asset["id"], "asset_name": asset["name"],
+        "previous": previous["metadata"], "current": current["metadata"],
+        "comparison": comparison, "bbox": bbox,
+        "previous_object": previous_ref, "current_object": current_ref,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    report_ref = store.put_bytes(json.dumps(payload, indent=2, default=str).encode(),
+        f"{prefix}/{current['metadata']['scene_id']}-change-report.json", "application/json")
+    stored = storage.save_raster_product(
+        asset["id"], "sentinel2_stac_multispectral_change",
+        str(current_date), str(previous_date), report_ref, payload,
+    )
+    observed_at = str(current_date)
+    rows = []
+    for index_name, result in comparison["comparisons"].items():
+        current_summary = comparison["current_summary"][index_name]
+        rows.extend([
+            {"observed_at": observed_at, "metric": f"{index_name.lower()}_mean_current",
+             "value": current_summary["mean"], "unit": "index",
+             "metadata": {"reference_scene": previous["metadata"]["scene_id"],
+                          "current_scene": current["metadata"]["scene_id"],
+                          "valid_pixels": result["valid_pixels"]}},
+            {"observed_at": observed_at, "metric": f"{index_name.lower()}_changed_percent",
+             "value": result["changed_percent_of_valid_pixels"], "unit": "% of valid pixels",
+             "metadata": {"reference_scene": previous["metadata"]["scene_id"],
+                          "current_scene": current["metadata"]["scene_id"],
+                          "threshold": result["threshold"]}},
+        ])
+    saved = storage.save_external_observations(asset["id"], "Sentinel-2 STAC multispectral analysis", rows)
+    return {"asset": asset["name"], "previous": previous["metadata"],
+            "current": current["metadata"], "comparison": comparison,
+            "raster_product_id": stored["id"], "saved_observations": saved,
+            "stored_result": report_ref}
+
+
 def collect_raster_change(asset, secrets, storage, object_store=None,
                           reference_days=30, radius_km=3, window_days=3,
                           max_cloud=40, width=1024, height=1024):
