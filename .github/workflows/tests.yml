@@ -16,6 +16,8 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
+      - name: Validate Docker Compose deployment
+        run: cp .env.example .env && docker compose config --quiet
       - name: Compile Python modules
         run: python -m compileall -q app.py redeye_storage.py redeye_imagery.py redeye_data.py redeye_analytics.py redeye_intelligence.py redeye_pipeline.py redeye_vision.py redeye_raster.py redeye_raster_pipeline.py redeye_object_store.py redeye_worker.py tests
       - name: Run unit tests
