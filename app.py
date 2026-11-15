@@ -618,6 +618,29 @@ elif page == "Cross-source data":
         st.markdown("### Stored cross-source observations")
         stored = storage.list_external_observations(selected_asset["id"], limit=1000)
         if stored:
+            st.markdown("**Statistical anomaly screening**")
+            import redeye_analytics as analytics
+            grouped = {}
+            for record in stored:
+                key = (record["source"], record["metric"], record["unit"])
+                grouped.setdefault(key, []).append(record)
+            anomaly_rows = []
+            for (source_name, metric_name, unit_name), records in grouped.items():
+                ordered = sorted(records, key=lambda item: item["observed_at"])
+                scored = analytics.score_series([item["value"] for item in ordered])
+                if scored["ready"]:
+                    anomaly_rows.append({
+                        "Source": source_name, "Metric": metric_name, "Unit": unit_name,
+                        "Latest": scored["latest_value"],
+                        "Baseline median": scored["baseline_median"],
+                        "Robust z-score": scored["robust_z_score"],
+                        "Deviation (%)": scored["percent_from_baseline"],
+                        "Assessment": scored["status"],
+                    })
+            if anomaly_rows:
+                st.dataframe(pd.DataFrame(anomaly_rows), use_container_width=True, hide_index=True)
+            else:
+                st.caption("Not enough historical observations yet. Statistical scoring starts after at least six valid points per source/metric/unit series.")
             display = pd.DataFrame([{
                 "Source": row["source"], "Observed": row["observed_at"],
                 "Metric": row["metric"], "Value": row["value"], "Unit": row["unit"],
