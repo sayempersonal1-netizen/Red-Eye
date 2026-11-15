@@ -39,12 +39,12 @@ def score_series(values, minimum_baseline=5, z_threshold=3.5):
     else:
         z_score = (current - center) / robust_scale
     percent_from_baseline = None if abs(center) <= 1e-12 else ((current - center) / abs(center)) * 100.0
-    anomaly = z_score is not None and abs(z_score) >= float(z_threshold)
+    anomaly = (abs(current - center) > 1e-12) if z_score is None else abs(z_score) >= float(z_threshold)
     return {
         "ready": True, "sample_count": len(cleaned),
         "baseline_count": len(baseline), "baseline_median": center,
         "baseline_mad": mad, "latest_value": current,
         "robust_z_score": z_score, "percent_from_baseline": percent_from_baseline,
         "is_anomaly": bool(anomaly),
-        "status": "Statistical outlier" if anomaly else "Within baseline",
+        "status": ("Outside zero-variance baseline" if z_score is None else "Statistical outlier") if anomaly else "Within baseline",
     }
