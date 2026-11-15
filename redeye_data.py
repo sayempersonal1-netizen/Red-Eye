@@ -198,7 +198,6 @@ def fetch_aisstream_snapshot(api_key, bbox, capture_seconds=8, max_messages=300)
     west, south, east, north = [float(value) for value in bbox]
     socket = websocket.create_connection(
         "wss://stream.aisstream.io/v0/stream", timeout=3,
-        enable_multithread=True,
     )
     messages = []
     try:
