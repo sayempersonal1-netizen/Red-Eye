@@ -6,8 +6,8 @@ import streamlit as st
 from folium.plugins import Fullscreen
 from streamlit_folium import st_folium
 
-import imagery
-import storage
+import redeye_imagery as imagery
+import redeye_storage as storage
 
 st.set_page_config(page_title="RED EYE | Global Intelligence", page_icon="🌐", layout="wide")
 storage.init_db()
