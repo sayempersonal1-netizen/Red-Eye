@@ -140,10 +140,69 @@ try:
         if min_confidence != "All" and "confidence" in filtered.columns:
             filtered = filtered[filtered["confidence"].astype(str).str.lower() == min_confidence]
         st.success(f"Loaded {len(raw):,} detections from NASA FIRMS.")
-    c1, c2, c3 = st.columns(3)
+    # Normalize source confidence labels while preserving original FIRMS values.
+    confidence_values = raw.get("confidence", pd.Series(index=raw.index, dtype=str)).astype(str).str.lower()
+    high_count = confidence_values.isin(["high", "h"]).sum()
+    frp_values = pd.to_numeric(raw.get("frp", pd.Series(index=raw.index, dtype=float)), errors="coerce")
+    mean_frp = frp_values.mean()
+    max_frp = frp_values.max()
+
+    c1, c2, c3, c4 = st.columns(4)
     c1.metric("Detections", f"{len(filtered):,}")
-    c2.metric("High confidence", f"{(raw.get('confidence', pd.Series(dtype=str)).astype(str).str.lower() == 'high').sum():,}")
-    c3.metric("Mean FRP", f"{pd.to_numeric(raw.get('frp', pd.Series(dtype=float)), errors='coerce').mean():.1f} MW" if not raw.empty and "frp" in raw else "—")
+    c2.metric("High confidence", f"{high_count:,}")
+    c3.metric("Mean FRP", f"{mean_frp:.1f} MW" if pd.notna(mean_frp) else "—")
+    c4.metric("Peak FRP", f"{max_frp:.1f} MW" if pd.notna(max_frp) else "—")
+
+    # FRP bands are screening aids only, not official fire-severity classifications.
+    if not raw.empty and "frp" in raw.columns:
+        frp_frame = raw.copy()
+        frp_frame["FRP (MW)"] = frp_values
+        frp_frame["Signal band"] = pd.cut(
+            frp_frame["FRP (MW)"],
+            bins=[-float("inf"), 1, 5, 20, float("inf")],
+            labels=["Under 1 MW", "1–5 MW", "5–20 MW", "20+ MW"],
+            right=False,
+        )
+        st.subheader("Detection intelligence")
+        band_counts = frp_frame["Signal band"].value_counts(sort=False).rename("Detections")
+        st.bar_chart(band_counts)
+        st.caption("FRP bands are prioritization aids only. FRP does not establish fire size, danger, or impact.")
+
+    # Daily counts reveal changes across the selected time window.
+    if not raw.empty and "acq_date" in raw.columns:
+        daily = raw.copy()
+        daily["Date"] = pd.to_datetime(daily["acq_date"], errors="coerce").dt.date
+        daily_counts = daily.dropna(subset=["Date"]).groupby("Date").size().rename("Detections")
+        if not daily_counts.empty:
+            st.subheader("Historical activity")
+            st.line_chart(daily_counts)
+            st.caption("Counts cover the selected satellite feed and look-back window, not every fire event.")
+
+    # Approximate spatial aggregation: 0.1-degree cells, not a scientific cluster algorithm.
+    if not raw.empty and {"latitude", "longitude"}.issubset(raw.columns):
+        cluster_data = raw.copy()
+        cluster_data["latitude"] = pd.to_numeric(cluster_data["latitude"], errors="coerce")
+        cluster_data["longitude"] = pd.to_numeric(cluster_data["longitude"], errors="coerce")
+        if "frp" in cluster_data.columns:
+            cluster_data["frp"] = pd.to_numeric(cluster_data["frp"], errors="coerce")
+        cluster_data = cluster_data.dropna(subset=["latitude", "longitude"])
+        if not cluster_data.empty:
+            cluster_data["Grid latitude"] = (cluster_data["latitude"] * 10).floordiv(1) / 10
+            cluster_data["Grid longitude"] = (cluster_data["longitude"] * 10).floordiv(1) / 10
+            aggregations = {"Detections": ("latitude", "size")}
+            if "frp" in cluster_data.columns:
+                aggregations["Mean FRP (MW)"] = ("frp", "mean")
+            clusters = cluster_data.groupby(
+                ["Grid latitude", "Grid longitude"]
+            ).agg(**aggregations).reset_index()
+            clusters = clusters[clusters["Detections"] >= 2].sort_values(
+                "Detections", ascending=False
+            )
+            if not clusters.empty:
+                st.subheader("Nearby-detection clusters")
+                st.dataframe(clusters.head(10), use_container_width=True, hide_index=True)
+                st.caption("Approximate 0.1° grid cells. Points in one cell are not necessarily the same incident.")
+
     left, right = st.columns([1.65, 1])
     with left:
         st.subheader("Observation map")
