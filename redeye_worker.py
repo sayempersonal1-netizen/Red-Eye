@@ -63,7 +63,7 @@ def run_cycle(lookback_days=30):
 
 
 def collect_public_stac_asset(asset, store):
-    """Find the newest public Sentinel-2 scene and a historical reference, then compare."""
+    """Try public Sentinel-2 first, then Landsat, and compare the best usable pair."""
     import redeye_imagery as imagery
     import redeye_raster_pipeline as raster_pipeline
     from datetime import date, timedelta
@@ -72,45 +72,74 @@ def collect_public_stac_asset(asset, store):
     lookback = max(90, int(os.getenv("REDEYE_PUBLIC_STAC_LOOKBACK_DAYS", "365")))
     start_day = end_day - timedelta(days=lookback)
     radius = float(os.getenv("REDEYE_RASTER_RADIUS_KM", "3"))
-    search = imagery.search_catalogue(
-        asset["latitude"], asset["longitude"], radius, start_day, end_day,
-        collection="sentinel-2-l2a",
-        max_cloud=int(os.getenv("REDEYE_RASTER_MAX_CLOUD", "40")), limit=100,
-    )
-    items = sorted(search["items"],
-        key=lambda item: (item.get("properties") or {}).get("datetime") or "")
-    storage.save_scenes(asset["id"], items)
-    if len(items) < 2:
-        return {"asset_id": asset["id"], "status": "insufficient_public_scenes"}
-    latest = items[-1]
-    latest_stamp = (latest.get("properties") or {}).get("datetime")
-    if not latest_stamp:
-        return {"asset_id": asset["id"], "status": "latest_scene_missing_timestamp"}
-    latest_date = datetime.fromisoformat(latest_stamp.replace("Z", "+00:00"))
-    target = latest_date - timedelta(days=int(os.getenv("REDEYE_RASTER_REFERENCE_DAYS", "30")))
-    candidates = []
-    for item in items[:-1]:
-        stamp = (item.get("properties") or {}).get("datetime")
-        if not stamp:
-            continue
-        acquired = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-        if (latest_date - acquired).days >= 7:
-            candidates.append((item, acquired))
-    if not candidates:
-        return {"asset_id": asset["id"], "status": "no_reference_scene"}
-    reference, reference_date = min(
-        candidates, key=lambda pair: abs((pair[1] - target).total_seconds()))
     bbox = imagery.point_buffer_bbox(asset["latitude"], asset["longitude"], radius)
-    result = raster_pipeline.collect_stac_pair(
-        asset, reference, latest, bbox, storage, object_store=store,
-        width=int(os.getenv("REDEYE_RASTER_WIDTH", "512")),
-        height=int(os.getenv("REDEYE_RASTER_HEIGHT", "512")),
-        threshold=float(os.getenv("REDEYE_RASTER_INDEX_THRESHOLD", "0.15")),
-    )
-    result["provider"] = "Earth Search public STAC"
-    result["reference_date"] = reference_date.isoformat()
-    result["current_date"] = latest_date.isoformat()
-    return result
+    failures = []
+
+    # Prefer Sentinel-2's finer spatial resolution; use Landsat as a real fallback.
+    for collection in ("sentinel-2-l2a", "landsat-c2-l2"):
+        try:
+            search = imagery.search_catalogue(
+                asset["latitude"], asset["longitude"], radius, start_day, end_day,
+                collection=collection,
+                max_cloud=int(os.getenv("REDEYE_RASTER_MAX_CLOUD", "40")), limit=100,
+            )
+            items = sorted(
+                search["items"],
+                key=lambda item: (item.get("properties") or {}).get("datetime") or "",
+            )
+            storage.save_scenes(asset["id"], items)
+            if len(items) < 2:
+                failures.append(f"{collection}: fewer than two usable catalogue scenes")
+                continue
+
+            latest = items[-1]
+            latest_stamp = (latest.get("properties") or {}).get("datetime")
+            if not latest_stamp:
+                failures.append(f"{collection}: latest scene has no timestamp")
+                continue
+            latest_date = datetime.fromisoformat(latest_stamp.replace("Z", "+00:00"))
+            target = latest_date - timedelta(
+                days=int(os.getenv("REDEYE_RASTER_REFERENCE_DAYS", "30"))
+            )
+            candidates = []
+            for item in items[:-1]:
+                stamp = (item.get("properties") or {}).get("datetime")
+                if not stamp:
+                    continue
+                acquired = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                if (latest_date - acquired).days >= 7:
+                    candidates.append((item, acquired))
+            if not candidates:
+                failures.append(f"{collection}: no historical reference scene")
+                continue
+            reference, reference_date = min(
+                candidates, key=lambda pair: abs((pair[1] - target).total_seconds())
+            )
+            try:
+                result = raster_pipeline.collect_stac_pair(
+                    asset, reference, latest, bbox, storage, object_store=store,
+                    width=int(os.getenv("REDEYE_RASTER_WIDTH", "512")),
+                    height=int(os.getenv("REDEYE_RASTER_HEIGHT", "512")),
+                    threshold=float(os.getenv("REDEYE_RASTER_INDEX_THRESHOLD", "0.15")),
+                )
+            except Exception as exc:
+                failures.append(f"{collection}: processing failed ({type(exc).__name__})")
+                LOG.exception("Raster comparison failed for %s using %s", asset["name"], collection)
+                continue
+
+            result["provider"] = f"Earth Search public STAC · {collection}"
+            result["reference_date"] = reference_date.isoformat()
+            result["current_date"] = latest_date.isoformat()
+            return result
+        except Exception as exc:
+            failures.append(f"{collection}: catalogue failed ({type(exc).__name__})")
+            LOG.exception("Public STAC discovery failed for %s using %s", asset["name"], collection)
+
+    return {
+        "asset_id": asset["id"],
+        "status": "no_usable_public_raster_pair",
+        "details": "; ".join(failures),
+    }
 
 
 def run_raster_cycle():
