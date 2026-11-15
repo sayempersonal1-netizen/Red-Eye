@@ -414,6 +414,53 @@ if page == "Global overview":
         st.info("No assets match the selected sector filters.")
 
     st.divider()
+    st.subheader("API-discovered global intelligence")
+    global_places = storage.list_global_discoveries(limit=3000)
+    global_market = storage.list_global_observations(limit=3000)
+    api_map_col, api_feed_col = st.columns([1.5, 1], gap="large")
+    with api_map_col:
+        st.markdown("#### Places and vessels found by connected APIs")
+        if global_places:
+            import plotly.graph_objects as go
+            api_fig = go.Figure()
+            for source_name, group in pd.DataFrame(global_places).groupby("source"):
+                api_fig.add_trace(go.Scattergeo(
+                    lon=group["longitude"], lat=group["latitude"],
+                    text=group["name"].astype(str) + "<br>" + group["category"].astype(str),
+                    name=source_name, mode="markers",
+                    marker={"size": 5 if "AISstream" in source_name else 7, "opacity": 0.72},
+                    hovertemplate="%{text}<extra></extra>",
+                ))
+            api_fig.update_layout(
+                height=390, margin={"l": 0, "r": 0, "t": 8, "b": 0},
+                paper_bgcolor="#0c1a28", font={"color": "#edf3fb"},
+                geo={"projection": {"type": "natural earth"},
+                     "showland": True, "landcolor": "#1b2a3c",
+                     "showocean": True, "oceancolor": "#091522",
+                     "showcountries": True, "countrycolor": "#35485d"},
+                legend={"orientation": "h", "y": -0.08},
+            )
+            st.plotly_chart(api_fig, use_container_width=True, config={"displayModeBar": False}, key="overview_api_discovery_map")
+            st.caption(f"{len(global_places):,} API-discovered records · independent of the registered asset directory")
+        else:
+            st.info("The global API scan is starting. Discovered locations and vessel positions will appear here automatically; no asset registration is required.")
+    with api_feed_col:
+        st.markdown("#### Economic and commodity feed")
+        if global_market:
+            market_recent = pd.DataFrame([{
+                "Date": item.get("observed_at"), "Provider": item.get("source"),
+                "Series": item.get("metric"), "Value": item.get("value"),
+                "Unit": item.get("unit"), "Region": item.get("region"),
+            } for item in global_market]).head(35)
+            st.dataframe(market_recent, use_container_width=True, hide_index=True, height=390)
+        else:
+            st.info("FRED and Alpha Vantage market observations will populate automatically after successful provider requests.")
+    if st.button("Open full global discovery workspace", use_container_width=True, key="overview_global_discovery"):
+        st.session_state["requested_workspace"] = "Intelligence"
+        st.session_state["requested_section"] = "Global discovery"
+        st.rerun()
+
+    st.divider()
     st.subheader("Analyst work queue")
     q1, q2, q3 = st.columns(3)
     with q1:
