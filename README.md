@@ -155,3 +155,18 @@ OPIE documentation: https://opie.earth/documentation/
 ### Sentinel Hub connector
 
 Configure `SENTINEL_HUB_CLIENT_ID` and `SENTINEL_HUB_CLIENT_SECRET` in Streamlit Secrets to enable automatic Sentinel-2 RGB retrieval for registered asset coordinates. RED EYE obtains a short-lived OAuth token and requests a least-cloudy mosaic within a date window around each target date. The image-comparison page can retrieve both dates and run the deterministic comparison without manual uploads. Availability, quota and processing limits remain subject to the Sentinel Hub account. Authentication and retrieval are implemented in `redeye_sentinelhub.py`.
+
+## Operations dashboard and asset intelligence
+
+The Overview workspace provides a global asset map, collection-health indicators, operational inventory, recent collection activity, sector coverage and a direct drill-down into an asset profile.
+
+Under Monitor → Asset intelligence, each registered location has a consolidated evidence dossier containing:
+- Satellite catalogue history and scene references.
+- Stored raster change products and product manifests.
+- Cross-source measurements with provider, timestamp, unit and metadata.
+- Analyst observations and their source references.
+- Candidate statistical alerts and review status.
+- A unified evidence timeline with filters and CSV exports.
+- Downloadable JSON and Markdown evidence dossiers.
+
+The profile's evidence-coverage percentage is only a count of evidence streams containing records. It is not an operational activity score, confidence score or quality assessment. Satellite scene metadata is not proof of facility activity, spectral changes require contextual interpretation, and statistical alerts are candidates for analyst review.
