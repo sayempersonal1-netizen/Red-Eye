@@ -172,11 +172,18 @@ if page == "Global overview":
     metrics[2].metric("Satellite scenes", f"{len(scenes):,}")
     metrics[3].metric("Measurements", f"{len(external_records):,}")
     metrics[4].metric("Raster analyses", f"{len(raster_products):,}")
+    global_discovery_count = len(storage.list_global_discoveries(limit=100000))
+    global_observation_count = len(storage.list_global_observations(limit=100000))
+    global_metrics = st.columns(3)
+    global_metrics[0].metric("API-discovered locations / vessels", f"{global_discovery_count:,}")
+    global_metrics[1].metric("Asset-independent market observations", f"{global_observation_count:,}")
+    global_metrics[2].metric("Global discovery scan", storage.get_global_scan_state("global_last_cycle", "Not started")[:19].replace("T", " "))
 
     st.markdown("### Intelligence workspaces")
     st.caption("Open the actual intelligence products directly. These are not setup steps.")
-    quick = st.columns(4, gap="medium")
+    quick = st.columns(5, gap="medium")
     quick_items = [
+        ("Global API discovery", "Discover places · vessels · markets", "Intelligence", "Global discovery"),
         ("Portfolio intelligence", "All sectors · cross-asset signals", "Intelligence", "Portfolio intelligence"),
         ("Satellite change analysis", "Expansion · contraction · land-use change", "Monitor", "Satellite intelligence"),
         ("Global event intelligence", "Evidence feed · alerts · emerging changes", "Intelligence", "Evidence & observations"),
