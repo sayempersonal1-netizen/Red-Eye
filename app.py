@@ -1491,6 +1491,29 @@ elif page == "Cross-source data":
                             "GSD (m)": (item.get("properties") or {}).get("gsd"),
                             "Thumbnail": (item.get("_links") or {}).get("thumbnail"),
                         } for item in result["items"]]), use_container_width=True, hide_index=True)
+                    preview_items = [
+                        item for item in result["items"]
+                        if (item.get("_links") or {}).get("thumbnail")
+                    ][:3]
+                    if preview_items:
+                        st.markdown("**Authenticated Planet scene previews**")
+                        preview_columns = st.columns(len(preview_items))
+                        for preview_index, (preview_column, scene) in enumerate(zip(preview_columns, preview_items)):
+                            thumbnail_url = (scene.get("_links") or {}).get("thumbnail")
+                            try:
+                                preview_bytes, _ = try_provider_credentials(
+                                    planet_keys,
+                                    lambda key: cross_data.fetch_planet_thumbnail(key, thumbnail_url, 512),
+                                )
+                                with preview_column:
+                                    st.image(
+                                        preview_bytes,
+                                        caption=f"{scene.get('id', 'Planet scene')} · {(scene.get('properties') or {}).get('acquired', 'date unknown')}",
+                                        use_container_width=True,
+                                    )
+                            except Exception as preview_error:
+                                with preview_column:
+                                    st.caption(f"Preview unavailable: {type(preview_error).__name__}")
                 except Exception as exc:
                     st.error(f"Planet catalogue search failed: {type(exc).__name__}: {exc}")
         with st.expander("NASA Earthdata / CMR satellite granules", expanded=bool(earthdata_tokens)):
