@@ -206,6 +206,12 @@ def fetch_aisstream_snapshot(api_key, bbox, capture_seconds=8, max_messages=300)
     except ImportError as exc:
         raise RuntimeError("Install websocket-client to use AISstream.") from exc
     west, south, east, north = [float(value) for value in bbox]
+    if not all(math.isfinite(value) for value in (west, south, east, north)):
+        raise ValueError("AISstream bounding box must contain finite coordinates.")
+    if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
+        raise ValueError("AISstream bounding box coordinates are invalid.")
+    capture_seconds = max(3, min(int(capture_seconds), 30))
+    max_messages = max(1, min(int(max_messages), 2000))
     socket = websocket.create_connection(
         "wss://stream.aisstream.io/v0/stream", timeout=3,
     )
@@ -228,6 +234,9 @@ def fetch_aisstream_snapshot(api_key, bbox, capture_seconds=8, max_messages=300)
                 item = json.loads(raw)
             except (TypeError, ValueError):
                 continue
+            provider_error = item.get("error") or item.get("Error")
+            if provider_error:
+                raise RuntimeError(f"AISstream rejected the subscription: {provider_error}")
             if "Message" in item and isinstance(item["Message"], dict):
                 message = item["Message"]
                 report = message.get("PositionReport") or message.get("StandardClassBPositionReport") or {}
