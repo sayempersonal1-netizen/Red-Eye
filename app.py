@@ -553,7 +553,7 @@ elif page == "Satellite intelligence":
     if assets:
         st.divider()
         st.markdown("### Automated multispectral change analysis")
-        st.caption("Downloads six-band Sentinel-2 GeoTIFF mosaics directly through Sentinel Hub, masks SCL cloud/shadow/invalid classes, calculates NDVI/NDWI/NDBI and stores the raster artifacts plus analysis report.")
+        st.caption("Retrieves multi-band Sentinel-2 imagery from public Earth Search COGs or optional Sentinel Hub mosaics, applies cloud/quality masks, calculates NDVI/NDWI/NDBI and stores georeferenced raster artifacts plus an analysis report.")
         raster_col_a, raster_col_b, raster_col_c = st.columns(3)
         with raster_col_a:
             raster_reference_days = st.selectbox("Reference interval", [15, 30, 60, 90], index=1, key="raster_reference_days")
