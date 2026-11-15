@@ -73,7 +73,7 @@ def fetch_multispectral(token, bbox, observation_date, window_days=3,
         raise RuntimeError("Sentinel Hub response was not a valid six-band GeoTIFF.") from exc
     red, green, blue, nir_band, swir, scl = bands
     valid = np.isfinite(bands[:5]).all(axis=0)
-    valid &= np.isin(scl, [4, 5, 6, 7])
+    valid &= np.isin(scl, [4, 5, 6])
     valid &= (red >= 0) & (green >= 0) & (blue >= 0) & (nir_band >= 0) & (swir >= 0)
     return {
         "bands": {"red": red, "green": green, "blue": blue, "nir": nir_band, "swir": swir},
