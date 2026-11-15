@@ -1729,18 +1729,24 @@ elif page == "Alert centre":
 
 elif page == "Portfolio intelligence":
     import redeye_portfolio_intelligence as portfolio_engine
+    from collections import Counter
 
-    st.subheader("Portfolio intelligence")
-    st.caption("CROSS-ASSET REVIEW QUEUE  /  EVIDENCE COVERAGE  /  REPEATED STATISTICAL SIGNALS")
-    st.write("A portfolio-wide view of what has evidence, what needs analyst review, where coverage is thin, and whether similar statistical deviations appear across multiple monitored assets.")
+    st.markdown("""
+    <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:18px;flex-wrap:wrap;margin:4px 0 18px 0">
+      <div>
+        <div style="font-size:11px;letter-spacing:.22em;color:#9eb4ca;font-weight:700">RED EYE / GLOBAL OPERATIONS</div>
+        <div style="font-size:34px;line-height:1.08;font-weight:800;letter-spacing:-1.6px;color:#f1f6ff;margin-top:7px">Portfolio intelligence</div>
+        <div style="color:#9aabc0;font-size:14px;margin-top:8px">A live evidence desk across commercial, industrial, maritime, environmental and economic systems.</div>
+      </div>
+      <div style="padding:10px 14px;border:1px solid #344761;border-radius:12px;background:linear-gradient(145deg,#17263b,#0d1727);color:#c6f36a;font-size:11px;letter-spacing:.13em;font-weight:700">EVIDENCE-LED · MULTI-SECTOR</div>
+    </div>
+    """, unsafe_allow_html=True)
+
     if not assets:
-        st.info("Register assets to build a portfolio intelligence view.")
+        st.info("The portfolio is waiting for its first monitored targets. Starter assets are normally seeded automatically.")
     else:
-        with st.spinner("Synthesising stored evidence across monitored assets…"):
-            external_by_asset = {}
-            scenes_by_asset = {}
-            notes_by_asset = {}
-            alerts_by_asset = {}
+        with st.spinner("Building portfolio evidence picture…"):
+            external_by_asset, scenes_by_asset, notes_by_asset, alerts_by_asset = {}, {}, {}, {}
             for item in assets:
                 aid = item["id"]
                 external_by_asset[aid] = storage.list_external_observations(asset_id=aid, limit=5000)
@@ -1750,78 +1756,191 @@ elif page == "Portfolio intelligence":
             portfolio = portfolio_engine.build_portfolio_brief(
                 assets, external_by_asset, scenes_by_asset, notes_by_asset, alerts_by_asset,
             )
+
         summary = portfolio["portfolio"]
-        k1, k2, k3, k4, k5 = st.columns(5)
-        k1.metric("Monitored assets", f"{summary['assets']:,}")
-        k2.metric("Assets with evidence", f"{summary['assets_with_evidence']:,}")
-        k3.metric("Open candidate alerts", f"{summary['open_candidate_alerts']:,}")
-        k4.metric("Statistical deviations", f"{summary['statistical_deviations']:,}")
-        k5.metric("External data sources", f"{summary['distinct_external_sources']:,}")
+        external_records = [r for rows in external_by_asset.values() for r in rows]
+        all_scenes = [r for rows in scenes_by_asset.values() for r in rows]
+        all_notes = [r for rows in notes_by_asset.values() for r in rows]
+        all_alerts = [r for rows in alerts_by_asset.values() for r in rows]
+        open_alerts = [r for r in all_alerts if str(r.get("status", "OPEN")).upper() == "OPEN"]
+        raster_products = storage.list_raster_products(limit=1000)
+        worker_status = storage.get_worker_status()
+        source_counts = Counter(str(r.get("source") or "Unknown source") for r in external_records)
+        source_rows = [{"Source": k, "Records": v} for k, v in source_counts.most_common()]
+        configured = secrets_manager.configured_status()
+
+        # Operational health is deliberately separated from data availability.
+        if worker_status and worker_status.get("heartbeat_at"):
+            heartbeat = pd.to_datetime(worker_status["heartbeat_at"], utc=True, errors="coerce")
+            heartbeat_age = ((pd.Timestamp.now(tz="UTC") - heartbeat).total_seconds() / 3600) if not pd.isna(heartbeat) else None
+            worker_live = heartbeat_age is not None and heartbeat_age <= 36 and worker_status.get("status") == "running"
+        else:
+            heartbeat_age, worker_live = None, False
+
+        kpi = st.columns(5, gap="medium")
+        kpi[0].metric("Monitored locations", f"{summary['assets']:,}")
+        kpi[1].metric("Evidence-covered", f"{summary['assets_with_evidence']:,}", f"{(summary['assets_with_evidence']/max(1,summary['assets']))*100:.0f}% of portfolio")
+        kpi[2].metric("Open review signals", f"{summary['open_candidate_alerts']:,}")
+        kpi[3].metric("Satellite products", f"{len(all_scenes)+len(raster_products):,}")
+        kpi[4].metric("Stored measurements", f"{len(external_records):,}")
+
+        status_col, freshness_col, quality_col = st.columns([1.05,1.25,1.1], gap="medium")
+        with status_col:
+            st.markdown("#### Collection engine")
+            if worker_live:
+                st.success("Background worker heartbeat is current")
+            else:
+                st.warning("Background worker not confirmed active")
+            st.caption("A recent heartbeat confirms the process is alive; it does not guarantee every provider succeeded.")
+        with freshness_col:
+            st.markdown("#### Latest evidence")
+            timestamps = [str(x.get("observed_at") or "") for x in external_records + all_notes]
+            timestamps += [str(x.get("acquired_at") or "") for x in all_scenes]
+            timestamps = [x for x in timestamps if x]
+            st.metric("Latest stored timestamp", max(timestamps)[:19].replace("T"," ") if timestamps else "No records")
+            st.caption("Provider timestamps are not all real-time; satellite acquisitions and government series have their own publication cadence.")
+        with quality_col:
+            mean_quality = round(sum(x["data_quality_percent"] for x in portfolio["review_queue"])/max(1,len(portfolio["review_queue"])))
+            st.metric("Mean evidence quality checklist", f"{mean_quality}%")
+            st.caption("Checklist completeness, not certainty that an event occurred.")
+
+        st.divider()
+        st.markdown("### The portfolio at a glance")
+        left, right = st.columns([1.3,1], gap="large")
+        with left:
+            st.markdown("#### Sector footprint")
+            sector_frame = pd.DataFrame(portfolio["sector_coverage"])
+            if not sector_frame.empty:
+                sector_frame = sector_frame.rename(columns={"sector":"Sector","assets":"Locations","evidence_records":"Evidence records"})
+                st.bar_chart(sector_frame.set_index("Sector")[["Locations","Evidence records"]], height=280)
+            else:
+                st.caption("No sector coverage has been recorded.")
+        with right:
+            st.markdown("#### Geographic footprint")
+            st.caption("Registered and starter targets. Pins locate monitored areas; they do not represent live activity.")
+            st_folium(render_asset_map(assets), height=300, use_container_width=True, returned_objects=[])
+
+        st.divider()
+        st.markdown("### Intelligence systems")
+        st.caption("This catalogue exposes the capabilities already present in the codebase, including systems that were previously buried in separate workspaces. Status distinguishes stored evidence, configured credentials and authentication-only checks.")
+        source_lower = {k.lower():v for k,v in source_counts.items()}
+        def source_total(*terms):
+            return sum(v for name,v in source_lower.items() if any(term in name for term in terms))
+        def credential_count(*names):
+            return sum(int(configured.get(name,0)) for name in names)
+        capabilities = [
+            {"name":"Satellite scene discovery","scope":"Sentinel-2 · Landsat · public STAC catalogue","records":len(all_scenes),"configured":True,"page":"Satellite intelligence","workspace":"Monitor","state":"Evidence stored" if all_scenes else "Ready · awaiting collection"},
+            {"name":"Spectral change analysis","scope":"Raster comparison · quality masks · spectral indices","records":len(raster_products),"configured":True,"page":"Satellite intelligence","workspace":"Monitor","state":"Analysis products stored" if raster_products else "Pipeline available · no products yet"},
+            {"name":"Sentinel Hub imagery","scope":"OAuth imagery retrieval · two-date facility mosaics","records":0,"configured":credential_count("SENTINEL_HUB_CLIENT_ID","SENTINEL_HUB_CLIENT_SECRET")>0,"page":"Satellite intelligence","workspace":"Monitor","state":"Credentials detected" if credential_count("SENTINEL_HUB_CLIENT_ID","SENTINEL_HUB_CLIENT_SECRET") else "Optional credentials not detected"},
+            {"name":"Planet commercial imagery","scope":"Scene catalogue · thumbnails · asset entitlement checks","records":source_total("planet"),"configured":credential_count("PLANET_API_KEY")>0,"page":"Cross-source data","workspace":"Intelligence","state":"Evidence stored" if source_total("planet") else ("Credential detected" if credential_count("PLANET_API_KEY") else "Optional credentials not detected")},
+            {"name":"NASA Earthdata HLS","scope":"Landsat/Sentinel-derived granule metadata search","records":source_total("nasa"),"configured":credential_count("NASA_EARTHDATA_TOKEN")>0,"page":"Cross-source data","workspace":"Intelligence","state":"Evidence stored" if source_total("nasa") else ("Credential detected" if credential_count("NASA_EARTHDATA_TOKEN") else "Optional credentials not detected")},
+            {"name":"Weather & climate context","scope":"Open-Meteo · NASA POWER · OpenWeather conditions and forecast","records":source_total("weather","power","openweather"),"configured":True,"page":"Cross-source data","workspace":"Intelligence","state":"Evidence stored" if source_total("weather","power","openweather") else "Public connectors ready"},
+            {"name":"Infrastructure context","scope":"OpenStreetMap industrial · transport · commercial features","records":source_total("openstreetmap"),"configured":True,"page":"Cross-source data","workspace":"Intelligence","state":"Evidence stored" if source_total("openstreetmap") else "Public connector ready"},
+            {"name":"Maritime intelligence","scope":"AISstream short live vessel snapshots near targets","records":source_total("ais"),"configured":credential_count("AISSTREAM_API_KEY")>0,"page":"Cross-source data","workspace":"Intelligence","state":"Evidence stored" if source_total("ais") else ("Credential detected" if credential_count("AISSTREAM_API_KEY") else "Optional credentials not detected")},
+            {"name":"Economic & commodity context","scope":"FRED · EIA · Alpha Vantage sector-relevant benchmarks","records":source_total("fred","eia","alpha"),"configured":credential_count("FRED_API_KEY","EIA_API_KEY","ALPHAVANTAGE_API_KEY")>0,"page":"Cross-source data","workspace":"Intelligence","state":"Evidence stored" if source_total("fred","eia","alpha") else ("Credentials detected" if credential_count("FRED_API_KEY","EIA_API_KEY","ALPHAVANTAGE_API_KEY") else "Optional credentials not detected")},
+            {"name":"NASA EPIC global imagery","scope":"Full-Earth-disk planetary context; not facility resolution","records":0,"configured":credential_count("NASA_API_KEY")>0,"page":"API & integrations","workspace":"Intelligence","state":"Credential detected" if credential_count("NASA_API_KEY") else "Optional credentials not detected"},
+            {"name":"OPIE Earth observation","scope":"Authentication ping only; product ingestion not yet implemented","records":0,"configured":credential_count("OPIE_API_KEY")>0,"page":"API & integrations","workspace":"Intelligence","state":"Auth check available" if credential_count("OPIE_API_KEY") else "Optional credentials not detected"},
+            {"name":"Statistical anomaly screening","scope":"Robust baselines · deviations · candidate alerts","records":len(open_alerts),"configured":True,"page":"Alert centre","workspace":"Intelligence","state":"Candidate alerts stored" if open_alerts else "Screening engine available"},
+            {"name":"Evidence reports & provenance","scope":"Source coverage · quality checks · anomaly interpretation · exports","records":len(all_notes)+len(external_records),"configured":True,"page":"Intelligence reports","workspace":"Intelligence","state":"Evidence dossiers available" if external_records or all_notes or all_scenes else "Report builder available"},
+            {"name":"Image comparison workbench","scope":"Image alignment · pixel difference · change overlays","records":0,"configured":True,"page":"Image comparison","workspace":"Monitor","state":"Available · image pair required"},
+            {"name":"Oil market intelligence","scope":"WTI · Brent · spread · price momentum and caveats","records":source_total("fred","eia","alpha"),"configured":True,"page":"Oil market intelligence","workspace":"Intelligence","state":"Benchmark context stored" if source_total("fred","eia","alpha") else "Analytics workspace available"},
+        ]
+        cap_cols = st.columns(3, gap="medium")
+        for index, item in enumerate(capabilities):
+            with cap_cols[index % 3]:
+                state_color = "#c6f36a" if ("stored" in item["state"].lower() or "available" in item["state"].lower() or "ready" in item["state"].lower() or "auth check" in item["state"].lower()) else "#f1c27d"
+                st.markdown(f"""
+                <div style="min-height:145px;padding:16px 17px;margin:0 0 12px 0;border:1px solid #2a3d55;border-radius:15px;background:linear-gradient(145deg,rgba(24,39,61,.96),rgba(12,21,36,.98));box-shadow:0 12px 28px rgba(0,0,0,.17)">
+                  <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+                    <div style="font-size:14px;font-weight:750;color:#eef5ff">{item['name']}</div>
+                    <div style="font-size:10px;color:{state_color};text-align:right;font-weight:750">{item['state']}</div>
+                  </div>
+                  <div style="font-size:12px;color:#9aabc0;margin-top:9px;line-height:1.45">{item['scope']}</div>
+                  <div style="font-size:11px;color:#c7d5e5;margin-top:12px">Stored records / signals: <b>{item['records']:,}</b></div>
+                </div>
+                """, unsafe_allow_html=True)
+                if st.button("Open module →", key=f"portfolio_cap_{index}", use_container_width=True):
+                    st.session_state["requested_workspace"] = item["workspace"]
+                    st.session_state["requested_section"] = item["page"]
+                    st.rerun()
+
         st.divider()
         st.markdown("### Analyst review queue")
-        st.caption("Priority is a transparent triage score based on existing open-alert severity and statistical deviations. It is not an incident probability or a measure of business performance.")
+        st.caption("Prioritises what deserves a closer look from stored alerts and statistical deviations. The index is a workflow triage score—not incident probability, operational risk or company performance.")
         queue = portfolio["review_queue"]
         queue_frame = pd.DataFrame([{
             "Asset": x["asset"], "Sector": x["sector"], "Location": x["location"],
-            "Review index": x["review_priority_index"],
-            "Open alerts": x["open_alerts"], "Deviations": x["anomalies"],
-            "Data quality": f"{x['data_quality_percent']}%",
+            "Review index": x["review_priority_index"], "Open alerts": x["open_alerts"],
+            "Deviations": x["anomalies"], "Quality checklist": f"{x['data_quality_percent']}%",
             "Evidence age (days)": x["evidence_age_days"] if x["evidence_age_days"] is not None else "No evidence",
-            "Sources": x["source_count"], "Satellite scenes": x["satellite_scenes"],
-            "Measurements": x["external_records"],
+            "Sources": x["source_count"], "Scenes": x["satellite_scenes"], "Measurements": x["external_records"],
         } for x in queue])
-        priority_filter = st.selectbox("Queue view", ["All assets", "Needs review (index > 0)", "Evidence gaps (no records)"], key="portfolio_queue_filter")
-        if priority_filter == "Needs review (index > 0)":
+        q1, q2 = st.columns([1,2])
+        with q1:
+            priority_filter = st.selectbox("Queue filter", ["All locations","Needs review","Evidence gaps"], key="portfolio_queue_filter_v2")
+        with q2:
+            search_text = st.text_input("Find a location or sector", key="portfolio_search", placeholder="Search asset, sector or location")
+        if priority_filter == "Needs review":
             queue_frame = queue_frame[queue_frame["Review index"] > 0]
-        elif priority_filter == "Evidence gaps (no records)":
+        elif priority_filter == "Evidence gaps":
             queue_frame = queue_frame[queue_frame["Evidence age (days)"] == "No evidence"]
-        st.dataframe(queue_frame, use_container_width=True, hide_index=True, height=420)
-        selected_asset_name = st.selectbox("Inspect asset evidence", [x["asset"] for x in queue], key="portfolio_inspect_asset")
-        selected_item = next(x for x in queue if x["asset"] == selected_asset_name)
-        with st.expander("Why is this asset ranked here?"):
-            st.write(f"**Review index: {selected_item['review_priority_index']} / 100**")
-            st.write(f"- Open-alert contribution: {selected_item['priority_basis']['open_alert_points']} points")
-            st.write(f"- Statistical-deviation contribution: {selected_item['priority_basis']['statistical_deviation_points']} points")
-            st.write(f"- Data quality checklist: {selected_item['data_quality_percent']}%")
-            st.write(f"- Latest stored evidence: {selected_item['latest_evidence_utc'] or 'None'}")
-            st.write("This is a workflow prioritisation aid only. It does not indicate that the asset is disrupted, expanding, contracting or otherwise operationally abnormal.")
-            st.markdown("**Quality checks**")
-            st.dataframe(pd.DataFrame(selected_item["quality_checks"]), use_container_width=True, hide_index=True)
+        if search_text:
+            mask = queue_frame.astype(str).apply(lambda col: col.str.contains(search_text, case=False, na=False)).any(axis=1)
+            queue_frame = queue_frame[mask]
+        st.dataframe(queue_frame, use_container_width=True, hide_index=True, height=360)
+        if queue:
+            selected_asset_name = st.selectbox("Open location dossier", [x["asset"] for x in queue], key="portfolio_inspect_asset_v2")
+            selected_item = next(x for x in queue if x["asset"] == selected_asset_name)
+            dossier_col1, dossier_col2, dossier_col3 = st.columns(3)
+            dossier_col1.metric("Review index", f"{selected_item['review_priority_index']} / 100")
+            dossier_col2.metric("Evidence sources", selected_item["source_count"])
+            dossier_col3.metric("Latest evidence age", f"{selected_item['evidence_age_days']} days" if selected_item["evidence_age_days"] is not None else "No evidence")
+            with st.expander("Open evidence quality and scoring explanation"):
+                st.write(f"Open-alert contribution: {selected_item['priority_basis']['open_alert_points']} points.")
+                st.write(f"Statistical-deviation contribution: {selected_item['priority_basis']['statistical_deviation_points']} points.")
+                st.dataframe(pd.DataFrame(selected_item["quality_checks"]), use_container_width=True, hide_index=True)
+                st.caption("An evidence gap means RED EYE has not stored enough records for this location. It does not mean the site is inactive.")
+
         st.divider()
-        left, right = st.columns([1.1, 1])
+        left, right = st.columns([1,1], gap="large")
         with left:
-            st.markdown("### Sector evidence coverage")
-            if portfolio["sector_coverage"]:
-                st.dataframe(pd.DataFrame(portfolio["sector_coverage"]), use_container_width=True, hide_index=True)
+            st.markdown("### Data source footprint")
+            if source_rows:
+                st.bar_chart(pd.DataFrame(source_rows).set_index("Source"), height=280)
             else:
-                st.info("No sector evidence available.")
+                st.info("No cross-source records have been collected yet.")
         with right:
             st.markdown("### Repeated cross-asset deviations")
-            if portfolio["cross_asset_anomaly_clusters"]:
-                st.dataframe(pd.DataFrame([{
-                    "Metric": x["metric"], "Unit": x["unit"], "Assets affected": x["asset_count"],
-                } for x in portfolio["cross_asset_anomaly_clusters"]]), use_container_width=True, hide_index=True)
-                st.caption("Repeated metric deviations are research leads. They do not establish a shared cause.")
+            clusters = portfolio["cross_asset_anomaly_clusters"]
+            if clusters:
+                st.dataframe(pd.DataFrame([{"Metric":x["metric"],"Unit":x["unit"],"Locations affected":x["asset_count"]} for x in clusters]), use_container_width=True, hide_index=True)
+                st.caption("These are repeated statistical patterns worth investigating, not evidence of a common cause.")
             else:
-                st.info("No repeated same-metric statistical deviations across multiple assets were identified in the current stored data.")
+                st.caption("No repeated same-metric deviations across multiple assets are present in the stored evidence.")
+
         st.divider()
-        st.markdown("### Evidence coverage by asset")
-        st.dataframe(pd.DataFrame([{
-            "Asset": x["asset"], "External records": x["external_records"],
-            "Scenes": x["satellite_scenes"], "Analyst notes": x["analyst_evidence"],
-            "Distinct sources": x["source_count"], "Latest evidence (UTC)": x["latest_evidence_utc"] or "None",
-        } for x in queue]), use_container_width=True, hide_index=True)
+        st.markdown("### Latest evidence stream")
+        activity = []
+        for row in external_records:
+            activity.append({"Timestamp":row.get("observed_at"),"Location":row.get("asset_name") or row.get("asset_id"),"Source":row.get("source"),"Signal":row.get("metric"),"Value":row.get("value"),"Unit":row.get("unit"),"Kind":"Measurement"})
+        for row in all_scenes:
+            activity.append({"Timestamp":row.get("acquired_at"),"Location":row.get("asset_name") or row.get("asset_id"),"Source":row.get("collection") or "Satellite catalogue","Signal":"Satellite scene","Value":row.get("cloud_cover"),"Unit":"% cloud cover","Kind":"Imagery"})
+        for row in raster_products:
+            activity.append({"Timestamp":row.get("observed_at"),"Location":row.get("asset_name") or row.get("asset_id"),"Source":"RED EYE raster engine","Signal":row.get("product_type"),"Value":None,"Unit":"analysis product","Kind":"Change analysis"})
+        for row in open_alerts:
+            activity.append({"Timestamp":row.get("created_at"),"Location":row.get("asset_name") or row.get("asset_id"),"Source":"RED EYE anomaly screening","Signal":row.get("metric"),"Value":row.get("current_value"),"Unit":row.get("unit",""),"Kind":"Candidate alert"})
+        if activity:
+            activity_frame = pd.DataFrame(activity).sort_values("Timestamp",ascending=False,na_position="last").head(40)
+            st.dataframe(activity_frame,use_container_width=True,hide_index=True,height=390)
+            st.download_button("Export portfolio evidence feed CSV",activity_frame.to_csv(index=False).encode("utf-8"),"red-eye-portfolio-evidence.csv","text/csv")
+        else:
+            st.info("The portfolio has targets but no stored observations yet. Public and credentialed collectors are available from the collection workspaces.")
         st.download_button(
-            "Export portfolio intelligence brief (JSON)",
-            json.dumps(portfolio, indent=2, ensure_ascii=False, default=str).encode("utf-8"),
-            "red-eye-portfolio-intelligence.json", "application/json",
+            "Export full portfolio intelligence brief (JSON)",
+            json.dumps(portfolio,indent=2,ensure_ascii=False,default=str).encode("utf-8"),
+            "red-eye-portfolio-intelligence.json","application/json",
         )
-        st.caption("Generated " + portfolio["generated_at_utc"] + " · Built only from evidence currently stored in RED EYE.")
-    st.markdown("### Interpretation rules")
-    st.write("- Evidence counts measure data availability, not physical activity.")
-    st.write("- Statistical deviations are candidates for review, not confirmed events.")
-    st.write("- Macro, weather and commodity observations retain their provider-level scope; they are not automatically attributed to a specific facility.")
-    st.write("- Empty evidence is a coverage gap, not proof that an asset is inactive.")
+        st.caption("Generated " + portfolio["generated_at_utc"] + " UTC · Based on evidence stored in RED EYE, not synthetic/demo values.")
 
 elif page == "Oil market intelligence":
     import redeye_data as market_data
