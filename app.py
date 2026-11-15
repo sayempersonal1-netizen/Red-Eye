@@ -378,7 +378,7 @@ elif page == "Image comparison":
 
 elif page == "Satellite intelligence":
     st.subheader("Satellite imagery discovery")
-    st.write("Search public Earth Search STAC catalogues for satellite scenes covering a registered facility. This retrieves scene metadata and source links; it does not yet run image classification or change detection.")
+    st.write("Discover public satellite scenes, retrieve Sentinel-2 multispectral mosaics, mask invalid/cloud pixels and calculate reproducible two-date spectral change indicators.")
     if not assets:
         st.info("Register an asset first.")
     else:
@@ -456,6 +456,53 @@ elif page == "Satellite intelligence":
                 st.info("No matching scenes were returned for this asset, date range and cloud threshold.")
         else:
             st.info("Run a catalogue search to discover imagery for this facility.")
+
+    st.divider()
+    st.markdown("### Automated multispectral change analysis")
+    st.caption("Downloads six-band Sentinel-2 GeoTIFF mosaics directly through Sentinel Hub, masks SCL cloud/shadow/invalid classes, calculates NDVI/NDWI/NDBI and stores the raster artifacts plus analysis report.")
+    hub_ids = secrets_manager.get_secret_values("SENTINEL_HUB_CLIENT_ID")
+    hub_secrets = secrets_manager.get_secret_values("SENTINEL_HUB_CLIENT_SECRET")
+    if not hub_ids or not hub_secrets:
+        st.info("Configure SENTINEL_HUB_CLIENT_ID and SENTINEL_HUB_CLIENT_SECRET in Streamlit Secrets to enable automatic multispectral acquisition.")
+    else:
+        raster_col_a, raster_col_b, raster_col_c = st.columns(3)
+        with raster_col_a:
+            raster_reference_days = st.selectbox("Reference interval", [15, 30, 60, 90], index=1, key="raster_reference_days")
+        with raster_col_b:
+            raster_radius = st.number_input("Raster area radius (km)", min_value=0.5, max_value=20.0, value=3.0, step=0.5, key="raster_radius")
+        with raster_col_c:
+            raster_resolution = st.selectbox("Raster resolution", [256, 512, 768, 1024], index=1, key="raster_resolution")
+        if st.button("Acquire imagery and calculate spectral change", type="primary", use_container_width=True):
+            try:
+                import redeye_raster_pipeline
+                from redeye_object_store import ObjectStore
+                with st.spinner("Authenticating, acquiring two satellite mosaics, masking clouds and calculating spectral indicators…"):
+                    raster_result = redeye_raster_pipeline.collect_raster_change(
+                        selected_asset, secrets_manager, storage, object_store=ObjectStore(),
+                        reference_days=raster_reference_days, radius_km=raster_radius,
+                        width=raster_resolution, height=raster_resolution,
+                    )
+                st.session_state["last_raster_result"] = raster_result
+                st.success("Multispectral comparison completed and artifacts stored.")
+            except Exception as exc:
+                st.error(f"Multispectral acquisition failed: {type(exc).__name__}: {exc}")
+                st.caption("Check Sentinel Hub credentials, account processing entitlement, available imagery and object-storage configuration.")
+        latest_raster = st.session_state.get("last_raster_result")
+        if latest_raster and latest_raster.get("asset") == selected_asset["name"]:
+            st.caption(f"Reference: {latest_raster['reference_date']} · Current: {latest_raster['current_date']}")
+            for index_name, label in [("NDVI", "Vegetation"), ("NDWI", "Water"), ("NDBI", "Built-up")]:
+                item = latest_raster["comparison"]["comparisons"][index_name]
+                st.metric(f"{label} pixels changed", f"{item['changed_percent_of_valid_pixels']:.2f}%",
+                          help=f"{item['changed_pixels']:,} of {item['valid_pixels']:,} common valid pixels crossed the configured spectral threshold.")
+            st.info(latest_raster["comparison"]["warning"])
+        raster_history = storage.list_raster_products(selected_asset["id"], limit=20)
+        if raster_history:
+            st.markdown("**Stored raster analysis history**")
+            st.dataframe(pd.DataFrame([{
+                "Current date": item["observed_at"], "Reference date": item["reference_at"],
+                "Product": item["product_type"], "Storage": item["backend"],
+                "Created": item["created_at"], "Product ID": item["id"],
+            } for item in raster_history]), use_container_width=True, hide_index=True)
 
     st.divider()
     st.markdown("**Historical scene archive**")
