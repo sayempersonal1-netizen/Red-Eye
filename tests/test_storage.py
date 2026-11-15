@@ -131,3 +131,21 @@ class AlertStorageTests(unittest.TestCase):
     def test_rejects_invalid_alert_status(self):
         with self.assertRaises(ValueError):
             storage.update_alert_status("unknown", "INVALID")
+
+class PostgresCompatibilityTests(unittest.TestCase):
+    def test_script_splitter_preserves_dollar_quoted_function_body(self):
+        script = """CREATE TABLE demo (id TEXT);
+        CREATE FUNCTION demo_fn() RETURNS trigger AS $$ BEGIN
+            NEW.id := 'a;b';
+            RETURN NEW;
+        END; $$ LANGUAGE plpgsql;
+        CREATE INDEX demo_idx ON demo(id);"""
+        statements = storage._PostgresConnection._split_script(script)
+        self.assertEqual(len(statements), 3)
+        self.assertIn("NEW.id := 'a;b';", statements[1])
+
+    def test_postgres_sql_adapter_translates_placeholders_and_collation(self):
+        query = storage._PostgresConnection._sql(
+            "SELECT * FROM assets WHERE id=? ORDER BY name COLLATE NOCASE"
+        )
+        self.assertEqual(query, "SELECT * FROM assets WHERE id=%s ORDER BY name")
