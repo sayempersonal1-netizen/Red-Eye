@@ -271,6 +271,38 @@ def compare_multispectral(previous, current, threshold=0.15):
     }
 
 
+def change_geotiff_bytes(previous, current):
+    """Serialize co-registered NDVI/NDWI/NDBI difference layers as a georeferenced GeoTIFF."""
+    from affine import Affine
+    output = BytesIO()
+    previous_indices = analyze_multispectral(previous)["indices"]
+    current_indices = analyze_multispectral(current)["indices"]
+    common = np.asarray(previous["valid_mask"], dtype=bool) & np.asarray(current["valid_mask"], dtype=bool)
+    if common.shape != current["bands"]["red"].shape or not common.any():
+        raise ValueError("No common valid pixels are available for a change raster.")
+    nodata = -9999.0
+    transform = Affine(*current["transform"][:6])
+    with rasterio.open(output, "w", driver="GTiff",
+        width=current["bands"]["red"].shape[1],
+        height=current["bands"]["red"].shape[0],
+        count=3, dtype="float32", crs=current["crs"] or None,
+        transform=transform, nodata=nodata, compress="deflate") as dataset:
+        for index, name in enumerate(("NDVI", "NDWI", "NDBI"), start=1):
+            difference = current_indices[name] - previous_indices[name]
+            layer = np.full(difference.shape, nodata, dtype=np.float32)
+            valid = common & np.isfinite(difference)
+            layer[valid] = difference[valid]
+            dataset.write(layer, index)
+            dataset.set_band_description(index, f"{name} change (current minus reference)")
+        dataset.update_tags(
+            product="RED EYE multispectral change",
+            reference_scene=str(previous.get("metadata", {}).get("scene_id", "")),
+            current_scene=str(current.get("metadata", {}).get("scene_id", "")),
+            mask="common valid pixels after source QA masking",
+        )
+    return output.getvalue()
+
+
 def geotiff_bytes(scene):
     """Serialize reflectance bands and SCL with georeferencing for object storage."""
     from affine import Affine
