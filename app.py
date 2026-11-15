@@ -5,6 +5,7 @@ from PIL import Image
 
 import folium
 import pandas as pd
+import numpy as np
 import streamlit as st
 from folium.plugins import Fullscreen
 from streamlit_folium import st_folium
@@ -13,6 +14,7 @@ import redeye_imagery as imagery
 import redeye_storage as storage
 import redeye_secrets as secrets_manager
 import redeye_opie
+import redeye_sentinelhub as sentinelhub
 
 st.set_page_config(page_title="RED EYE | Global Intelligence", page_icon="🌐", layout="wide")
 storage.init_db()
@@ -51,6 +53,11 @@ GIBS_LAYERS = {
 @st.cache_data(ttl=300, show_spinner=False)
 def cached_opie_check(api_key):
     return redeye_opie.ping(api_key)
+
+
+@st.cache_data(ttl=3300, show_spinner=False)
+def cached_sentinelhub_token(client_id, client_secret):
+    return sentinelhub.access_token(client_id, client_secret)
 
 
 def asset_label(asset):
@@ -200,42 +207,129 @@ elif page == "Asset registry":
                 st.success("Asset and linked records deleted.")
                 st.rerun()
     else:
-        st.info("No assets registered yet.")
-
-elif page == "Image comparison":
+        st.info("No assets elif page == "Image comparison":
     import redeye_compare as image_compare
 
-    st.subheader("Historical image comparison")
+    st.subheader("Automatic historical satellite comparison")
     st.write(
-        "Upload an older image and a newer image of the same site. RED EYE aligns small "
-        "positional shifts, calculates pixel differences and highlights changed areas. "
-        "This uses free, deterministic computer-vision mathematics—not a paid AI service."
+        "RED EYE can retrieve Sentinel-2 imagery directly for a registered asset, "
+        "then compare two observation windows using deterministic pixel mathematics. "
+        "No manual image upload is required when Sentinel Hub credentials are configured."
     )
     st.warning(
-        "For meaningful results, use images of the same area, similar scale and season, "
-        "preferably orthorectified satellite images. Pixel differences can also reflect "
-        "clouds, shadows, water, vegetation, seasonal effects or sensor differences."
+        "Sentinel-2 does not image every location every day. Each selected date searches a "
+        "nearby time window and requests the least-cloudy available mosaic. Results remain "
+        "sensitive to clouds, shadows, seasonality, water and sensor conditions."
     )
-    col_old, col_new = st.columns(2)
-    with col_old:
-        old_file = st.file_uploader("Older image", type=["png", "jpg", "jpeg", "tif", "tiff"], key="compare_old")
-    with col_new:
-        new_file = st.file_uploader("Newer image", type=["png", "jpg", "jpeg", "tif", "tiff"], key="compare_new")
-    threshold = st.slider(
-        "Change sensitivity", min_value=5, max_value=100, value=30,
-        help="A pixel is marked changed when its average RGB difference reaches this value.",
-    )
-    align_images = st.checkbox("Correct small image shifts automatically", value=True)
-    if st.button("Compare images", type="primary", disabled=not (old_file and new_file)):
-        try:
-            old_pixels = image_compare.decode_image(old_file)
-            new_pixels = image_compare.decode_image(new_file)
-            with st.spinner("Aligning images and calculating pixel differences…"):
-                result = image_compare.compare_images(old_pixels, new_pixels, threshold, align_images)
-            st.session_state["image_comparison_result"] = result
-            st.success("Image comparison complete.")
-        except Exception as exc:
-            st.error(f"Could not compare these images: {exc}")
+
+    sentinel_ids = secrets_manager.get_secret_values("SENTINEL_HUB_CLIENT_ID")
+    sentinel_secrets = secrets_manager.get_secret_values("SENTINEL_HUB_CLIENT_SECRET")
+    if assets and sentinel_ids and sentinel_secrets:
+        st.markdown("### Retrieve both images automatically")
+        auto_asset_label = st.selectbox(
+            "Registered facility", [asset_label(a) for a in assets], key="auto_compare_asset"
+        )
+        auto_asset = next(a for a in assets if asset_label(a) == auto_asset_label)
+        c_old, c_new = st.columns(2)
+        with c_old:
+            older_date = st.date_input(
+                "Older observation target", value=date.today() - timedelta(days=180),
+                max_value=date.today() - timedelta(days=1), key="auto_compare_old_date",
+            )
+        with c_new:
+            newer_date = st.date_input(
+                "Newer observation target", value=date.today() - timedelta(days=30),
+                max_value=date.today(), key="auto_compare_new_date",
+            )
+        c_radius, c_window, c_cloud = st.columns(3)
+        with c_radius:
+            auto_radius = st.number_input(
+                "Area radius (km)", min_value=0.5, max_value=20.0, value=2.0,
+                step=0.5, key="auto_compare_radius",
+            )
+        with c_window:
+            date_window = st.selectbox(
+                "Search window around each date", [3, 5, 7, 10, 15], index=2,
+                format_func=lambda n: f"±{n} days", key="auto_compare_window",
+            )
+        with c_cloud:
+            auto_cloud = st.slider(
+                "Maximum scene cloud cover", 0, 80, 30, key="auto_compare_cloud"
+            )
+        auto_threshold = st.slider(
+            "Pixel-change sensitivity", 5, 100, 30, key="auto_compare_threshold"
+        )
+        if st.button("Fetch satellite images and compare", type="primary", key="run_auto_compare"):
+            if older_date >= newer_date:
+                st.error("The newer observation target must be later than the older target.")
+            else:
+                try:
+                    credential_index = 0
+                    client_id = sentinel_ids[credential_index]
+                    client_secret = sentinel_secrets[min(credential_index, len(sentinel_secrets) - 1)]
+                    bbox = imagery.point_buffer_bbox(
+                        auto_asset["latitude"], auto_asset["longitude"], auto_radius
+                    )
+                    with st.spinner("Authenticating and retrieving both satellite observations…"):
+                        token = cached_sentinelhub_token(client_id, client_secret)
+                        old_image, old_meta = sentinelhub.fetch_rgb(
+                            token, bbox, older_date, date_window, auto_cloud
+                        )
+                        new_image, new_meta = sentinelhub.fetch_rgb(
+                            token, bbox, newer_date, date_window, auto_cloud
+                        )
+                    with st.spinner("Aligning images and calculating measured pixel changes…"):
+                        auto_result = image_compare.compare_images(
+                            np.asarray(old_image), np.asarray(new_image),
+                            auto_threshold, align=True,
+                        )
+                    st.session_state["image_comparison_result"] = auto_result
+                    st.session_state["auto_comparison_provenance"] = {
+                        "asset": auto_asset["name"], "older": old_meta, "newer": new_meta,
+                        "bbox": bbox, "provider": "Sentinel Hub Process API",
+                    }
+                    st.success("Satellite imagery retrieved and compared automatically.")
+                except Exception as exc:
+                    st.error(f"Automatic satellite comparison failed: {exc}")
+                    st.caption(
+                        "Check Sentinel Hub account access, OAuth credentials, quota and imagery "
+                        "availability for the selected location and dates."
+                    )
+    elif not assets:
+        st.info("Register an asset with coordinates before running automatic comparison.")
+    else:
+        st.info(
+            "Automatic Sentinel Hub retrieval is ready in the code but needs "
+            "SENTINEL_HUB_CLIENT_ID and SENTINEL_HUB_CLIENT_SECRET configured in Streamlit Secrets. "
+            "The public Earth Search catalogue remains available without these credentials."
+        )
+
+    provenance = st.session_state.get("auto_comparison_provenance")
+    if provenance:
+        st.markdown("**Automatic retrieval provenance**")
+        st.write(f"Asset: {provenance['asset']} · Provider: {provenance['provider']}")
+        st.json({"older_observation": provenance["older"], "newer_observation": provenance["newer"]})
+
+    st.divider()
+    with st.expander("Manual image upload (fallback)", expanded=False):
+        st.caption("Use this only when you already have imagery from another provider or need to test the comparison engine.")
+        col_old, col_new = st.columns(2)
+        with col_old:
+            old_file = st.file_uploader("Older image", type=["png", "jpg", "jpeg", "tif", "tiff"], key="compare_old")
+        with col_new:
+            new_file = st.file_uploader("Newer image", type=["png", "jpg", "jpeg", "tif", "tiff"], key="compare_new")
+        manual_threshold = st.slider("Manual comparison sensitivity", 5, 100, 30, key="manual_compare_threshold")
+        align_images = st.checkbox("Correct small image shifts", value=True)
+        if st.button("Compare uploaded images", disabled=not (old_file and new_file)):
+            try:
+                old_pixels = image_compare.decode_image(old_file)
+                new_pixels = image_compare.decode_image(new_file)
+                result = image_compare.compare_images(old_pixels, new_pixels, manual_threshold, align_images)
+                st.session_state["image_comparison_result"] = result
+                st.session_state.pop("auto_comparison_provenance", None)
+                st.success("Image comparison complete.")
+            except Exception as exc:
+                st.error(f"Could not compare these images: {exc}")
 
     result = st.session_state.get("image_comparison_result")
     if result:
@@ -258,14 +352,16 @@ elif page == "Image comparison":
         highlight_buffer = BytesIO()
         Image.fromarray(result["highlight"]).save(highlight_buffer, format="PNG")
         st.download_button(
-            "Download change-highlight image",
-            data=highlight_buffer.getvalue(),
-            file_name="red-eye-change-highlight.png",
-            mime="image/png",
+            "Download change-highlight image", data=highlight_buffer.getvalue(),
+            file_name="red-eye-change-highlight.png", mime="image/png",
         )
     st.caption(
-        "The changed-area percentage is a pixel statistic, not a percentage of facility area or proof of operational change. "
-        "Geospatial area calculations require georeferenced imagery and proper map-projection handling."
+        "Changed-pixel percentage is not automatically a percentage of real facility land area "
+        "or proof of operational change. Ground-area measurement requires georeferenced imagery "
+        "and suitable map-projection handling."
+    )
+
+ handling."
     )
 
 elif page == "Satellite intelligence":
