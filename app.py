@@ -578,7 +578,42 @@ elif page == "Cross-source data":
         fred_keys = secrets_manager.get_secret_values("FRED_API_KEY")
         eia_keys = secrets_manager.get_secret_values("EIA_API_KEY")
         ais_keys = secrets_manager.get_secret_values("AISSTREAM_API_KEY")
-        st.caption(f"Detected credentials — FRED: {len(fred_keys)} · EIA: {len(eia_keys)} · AISstream: {len(ais_keys)} · Planet: {len(secrets_manager.get_secret_values('PLANET_API_KEY'))} · NASA Earthdata: {len(secrets_manager.get_secret_values('NASA_EARTHDATA_TOKEN'))}. Alpha Vantage credentials are also read from the central vault; keys are never displayed.")
+        st.caption(f"Detected credentials — FRED: {len(fred_keys)} · EIA: {len(eia_keys)} · AISstream: {len(ais_keys)} · Planet: {len(secrets_manager.get_secret_values('PLANET_API_KEY'))} · NASA Earthdata: {len(secrets_manager.get_secret_values('NASA_EARTHDATA_TOKEN'))}. OpenWeather: ${len(secrets_manager.get_secret_values("OPENWEATHER_API_KEY"))} · Alpha Vantage credentials are also read from the central vault; keys are never displayed.")
+        openweather_keys = secrets_manager.get_secret_values("OPENWEATHER_API_KEY")
+        with st.expander("OpenWeather current conditions & 5-day forecast", expanded=bool(openweather_keys)):
+            st.caption("Retrieves current weather observations and a 5-day forecast at the registered asset coordinates. Forecast values are stored separately from observed weather.")
+            ow_units = st.selectbox("OpenWeather units", ["metric", "imperial", "standard"], index=0, key="ow_units")
+            ow_current, ow_forecast = st.columns(2)
+            with ow_current:
+                if st.button("Retrieve current weather", disabled=not openweather_keys, use_container_width=True):
+                    try:
+                        result, key_slot = try_provider_credentials(
+                            openweather_keys, lambda key: cross_data.fetch_openweather_current(
+                                key, selected_asset["latitude"], selected_asset["longitude"], ow_units,
+                            ),
+                        )
+                        saved = storage.save_external_observations(
+                            selected_asset["id"], result["source"], result["rows"]
+                        )
+                        st.success(f"Retrieved and saved {saved} current weather measurements.")
+                        if result["metadata"].get("weather"):
+                            st.caption(result["metadata"]["weather"])
+                    except Exception as exc:
+                        st.error(f"OpenWeather current conditions failed: {type(exc).__name__}: {exc}")
+            with ow_forecast:
+                if st.button("Retrieve 5-day forecast", disabled=not openweather_keys, use_container_width=True):
+                    try:
+                        result, key_slot = try_provider_credentials(
+                            openweather_keys, lambda key: cross_data.fetch_openweather_forecast(
+                                key, selected_asset["latitude"], selected_asset["longitude"], ow_units,
+                            ),
+                        )
+                        saved = storage.save_external_observations(
+                            selected_asset["id"], result["source"], result["rows"]
+                        )
+                        st.success(f"Retrieved {result['metadata']['returned_intervals']} forecast intervals and saved {saved} measurements.")
+                    except Exception as exc:
+                        st.error(f"OpenWeather forecast failed: {type(exc).__name__}: {exc}")
         alpha_keys = secrets_manager.get_secret_values("ALPHAVANTAGE_API_KEY")
         with st.expander("Global commodity price context (Alpha Vantage)", expanded=bool(alpha_keys)):
             st.caption("Retrieves provider-sourced commodity price series. These are market benchmarks, not measurements of a specific facility's production or inventory.")
