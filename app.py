@@ -398,6 +398,7 @@ elif page == "Image comparison":
                     d1, d2 = st.columns(2)
                     d1.download_button("Download reference GeoTIFF", object_store.get_bytes(result["previous_object"]), "redeye-reference-multispectral.tif", "image/tiff")
                     d2.download_button("Download current GeoTIFF", object_store.get_bytes(result["current_object"]), "redeye-current-multispectral.tif", "image/tiff")
+                    st.download_button("Download NDVI / NDWI / NDBI change GeoTIFF", object_store.get_bytes(result["change_object"]), "redeye-spectral-change.tif", "image/tiff")
                 except Exception as exc:
                     st.caption(f"Raster products were saved but are unavailable for download in this session: {type(exc).__name__}.")
                 st.caption(f"Saved product ID: {result['raster_product_id']} · {result['saved_observations']} metric observations persisted.")
