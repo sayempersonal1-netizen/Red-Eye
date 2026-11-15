@@ -59,11 +59,14 @@ def collect_stac_pair(asset, previous_item, current_item, bbox, storage,
         f"{prefix}/{previous['metadata']['scene_id']}-multispectral.tif", "image/tiff")
     current_ref = store.put_bytes(raster.geotiff_bytes(current),
         f"{prefix}/{current['metadata']['scene_id']}-multispectral.tif", "image/tiff")
+    change_ref = store.put_bytes(raster.change_geotiff_bytes(previous, current),
+        f"{prefix}/{current['metadata']['scene_id']}-spectral-change.tif", "image/tiff")
     payload = {
         "asset_id": asset["id"], "asset_name": asset["name"],
         "previous": previous["metadata"], "current": current["metadata"],
         "comparison": comparison, "bbox": bbox,
         "previous_object": previous_ref, "current_object": current_ref,
+        "change_object": change_ref,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
     report_ref = store.put_bytes(json.dumps(payload, indent=2, default=str).encode(),
@@ -93,7 +96,7 @@ def collect_stac_pair(asset, previous_item, current_item, bbox, storage,
             "current": current["metadata"], "comparison": comparison,
             "raster_product_id": stored["id"], "saved_observations": saved,
             "stored_result": report_ref, "previous_object": previous_ref,
-            "current_object": current_ref}
+            "current_object": current_ref, "change_object": change_ref}
 
 
 def collect_raster_change(asset, secrets, storage, object_store=None,
@@ -118,11 +121,14 @@ def collect_raster_change(asset, secrets, storage, object_store=None,
         f"{prefix}/{today.isoformat()}-multispectral.tif", "image/tiff")
     previous_ref = store.put_bytes(raster.geotiff_bytes(previous),
         f"{prefix}/{reference_date.isoformat()}-multispectral.tif", "image/tiff")
+    change_ref = store.put_bytes(raster.change_geotiff_bytes(previous, current),
+        f"{prefix}/{today.isoformat()}-spectral-change.tif", "image/tiff")
     result_payload = {
         "asset_id": asset["id"], "asset_name": asset["name"],
         "current": current["metadata"], "reference": previous["metadata"],
         "comparison": comparison, "bbox": bbox,
         "current_object": current_ref, "reference_object": previous_ref,
+        "change_object": change_ref,
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
     result_ref = store.put_bytes(json.dumps(result_payload, indent=2, default=str).encode(),
@@ -151,5 +157,6 @@ def collect_raster_change(asset, secrets, storage, object_store=None,
         "current_date": current["metadata"]["requested_date"],
         "comparison": comparison, "raster_product_id": stored["id"],
         "saved_observations": saved_observations,
-        "stored_result": result_ref,
+        "stored_result": result_ref, "change_object": change_ref,
+        "current_object": current_ref, "reference_object": previous_ref,
     }
