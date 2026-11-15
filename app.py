@@ -84,27 +84,33 @@ with st.sidebar:
     st.header("RED EYE")
     workspace = st.radio(
         "Workspace",
-        ["Dashboard", "Monitoring", "Intelligence"],
+        ["Overview", "Monitor", "Intelligence"],
         label_visibility="collapsed",
     )
-    if workspace == "Dashboard":
+    if workspace == "Overview":
         page = "Global overview"
-    elif workspace == "Monitoring":
-        section = st.radio(
-            "Monitoring",
+    elif workspace == "Monitor":
+        section = st.selectbox(
+            "Monitoring tools",
             ["Asset registry", "Satellite intelligence"],
             label_visibility="collapsed",
         )
         page = section
     else:
-        section = st.radio(
-            "Intelligence",
-            ["Evidence & observations", "API & integrations", "Platform roadmap"],
+        section = st.selectbox(
+            "Intelligence tools",
+            ["Evidence & observations", "API & integrations"],
             label_visibility="collapsed",
         )
         page = section
+    with st.expander("System roadmap"):
+        page_roadmap = st.button("View platform roadmap", use_container_width=True)
+        if page_roadmap:
+            st.session_state["show_platform_roadmap"] = True
+    if st.session_state.pop("show_platform_roadmap", False):
+        page = "Platform roadmap"
     st.divider()
-    st.caption(f"{len(assets)} assets · {len(scenes)} satellite scenes · {len(observations)} evidence records")
+    st.caption(f"{len(assets)} assets · {len(scenes)} scenes · {len(observations)} evidence records")
 
 if page == "Global overview":
     c1, c2, c3, c4 = st.columns(4)
