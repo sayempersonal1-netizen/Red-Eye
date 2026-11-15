@@ -1,0 +1,164 @@
+"""One-click, best-effort collection pipeline for a registered RED EYE asset.
+
+Each connector is isolated: one provider failure does not stop other sources.
+All successful records are persisted with their original source and timestamps.
+"""
+from datetime import date, timedelta
+
+
+def _try_keys(keys, operation):
+    errors = []
+    for index, key in enumerate(keys or [], start=1):
+        try:
+            return operation(key), index
+        except Exception as exc:
+            errors.append(f"credential {index}: {type(exc).__name__}")
+    raise RuntimeError("; ".join(errors) if errors else "No credential configured")
+
+
+def collect_asset(asset, storage, secrets, lookback_days=30, radius_km=5):
+    import redeye_data as data
+    import redeye_imagery as imagery
+
+    today = date.today()
+    start = today - timedelta(days=int(lookback_days))
+    results = []
+
+    def record(name, operation):
+        try:
+            details = operation()
+            results.append({"provider": name, "status": "success", "details": details or ""})
+        except Exception as exc:
+            results.append({"provider": name, "status": "unavailable",
+                            "details": f"{type(exc).__name__}: {exc}"})
+
+    def save_result(result):
+        saved = storage.save_external_observations(
+            asset["id"], result["source"], result.get("rows", []),
+        )
+        return f"saved {saved} observations"
+
+    def open_meteo():
+        result = data.fetch_historical_weather(
+            asset["latitude"], asset["longitude"], start, today - timedelta(days=5),
+        )
+        return save_result(result)
+    record("Open-Meteo historical weather", open_meteo)
+
+    ow_keys = secrets.get_secret_values("OPENWEATHER_API_KEY")
+    if ow_keys:
+        def openweather():
+            result, slot = _try_keys(ow_keys, lambda key: data.fetch_openweather_current(
+                key, asset["latitude"], asset["longitude"], "metric"))
+            return save_result(result) + f" (credential slot {slot})"
+        record("OpenWeather current conditions", openweather)
+        def forecast():
+            result, slot = _try_keys(ow_keys, lambda key: data.fetch_openweather_forecast(
+                key, asset["latitude"], asset["longitude"], "metric"))
+            return save_result(result) + f" (credential slot {slot})"
+        record("OpenWeather 5-day forecast", forecast)
+    else:
+        results.append({"provider": "OpenWeather", "status": "skipped", "details": "No API key configured"})
+
+    def osm():
+        result = data.fetch_osm_context(
+            asset["latitude"], asset["longitude"], float(radius_km) * 1000,
+        )
+        rows = [{
+            "observed_at": today.isoformat(), "metric": "mapped_feature",
+            "value": 1.0, "unit": item.get("category", "feature"),
+            "metadata": item,
+        } for item in result.get("features", [])]
+        saved = storage.save_external_observations(asset["id"], result["source"], rows)
+        return f"{len(result.get('features', []))} mapped features; saved {saved}"
+    record("OpenStreetMap infrastructure context", osm)
+
+    for label, collection in imagery.COLLECTIONS.items():
+        def search_stac(collection=collection, label=label):
+            result = imagery.search_catalogue(
+                asset["latitude"], asset["longitude"], radius_km,
+                start, today, collection=collection, max_cloud=60, limit=40,
+            )
+            saved = storage.save_scenes(asset["id"], result["items"])
+            return f"{len(result['items'])} scenes discovered; {saved} scene records saved"
+        record(f"{label} catalogue", search_stac)
+
+    fred_keys = secrets.get_secret_values("FRED_API_KEY")
+    if fred_keys:
+        def fred():
+            result, slot = _try_keys(fred_keys, lambda key: data.fetch_fred_observations(
+                key, "DCOILWTICO", start, today))
+            return save_result(result) + f" (credential slot {slot})"
+        record("FRED WTI economic context", fred)
+    else:
+        results.append({"provider": "FRED", "status": "skipped", "details": "No API key configured"})
+
+    eia_keys = secrets.get_secret_values("EIA_API_KEY")
+    if eia_keys:
+        def eia():
+            result, slot = _try_keys(eia_keys, lambda key: data.fetch_eia_series(key, "PET.RWTC.D"))
+            return save_result(result) + f" (credential slot {slot})"
+        record("EIA WTI energy benchmark", eia)
+    else:
+        results.append({"provider": "EIA", "status": "skipped", "details": "No API key configured"})
+
+    alpha_keys = secrets.get_secret_values("ALPHAVANTAGE_API_KEY")
+    if alpha_keys:
+        def alpha():
+            result, slot = _try_keys(alpha_keys, lambda key: data.fetch_alpha_vantage_commodity(
+                key, "WTI", "monthly"))
+            return save_result(result) + f" (credential slot {slot})"
+        record("Alpha Vantage WTI commodity context", alpha)
+    else:
+        results.append({"provider": "Alpha Vantage", "status": "skipped", "details": "No API key configured"})
+
+    earthdata_tokens = secrets.get_secret_values("NASA_EARTHDATA_TOKEN")
+    if earthdata_tokens:
+        def cmr():
+            bbox = imagery.point_buffer_bbox(asset["latitude"], asset["longitude"], radius_km)
+            result, slot = _try_keys(earthdata_tokens, lambda token: data.search_nasa_cmr_granules(
+                token, bbox, start, today, "HLSL30"))
+            rows = [{
+                "observed_at": item.get("time_start") or today.isoformat(),
+                "metric": "nasa_hls_granule", "value": 1.0, "unit": "granule",
+                "metadata": {"granule_id": item.get("producer_granule_id"),
+                             "collection": "HLSL30", "links": item.get("links")},
+            } for item in result["items"]]
+            saved = storage.save_external_observations(asset["id"], result["source"], rows)
+            return f"{len(result['items'])} granules; saved {saved} (credential slot {slot})"
+        record("NASA Earthdata HLS catalogue", cmr)
+    else:
+        results.append({"provider": "NASA Earthdata", "status": "skipped", "details": "No Earthdata token configured"})
+
+    planet_keys = secrets.get_secret_values("PLANET_API_KEY")
+    if planet_keys:
+        def planet():
+            bbox = imagery.point_buffer_bbox(asset["latitude"], asset["longitude"], radius_km)
+            result, slot = _try_keys(planet_keys, lambda key: data.search_planet_scenes(
+                key, bbox, start, today, max_cloud=60, limit=40))
+            rows = []
+            for item in result["items"]:
+                props = item.get("properties") or {}
+                if props.get("acquired"):
+                    rows.append({
+                        "observed_at": props["acquired"], "metric": "planet_scene",
+                        "value": 1.0, "unit": "scene",
+                        "metadata": {"scene_id": item.get("id"),
+                                     "cloud_cover": props.get("cloud_cover"),
+                                     "gsd": props.get("gsd"),
+                                     "thumbnail": (item.get("_links") or {}).get("thumbnail")},
+                    })
+            saved = storage.save_external_observations(asset["id"], result["source"], rows)
+            return f"{len(result['items'])} scenes; saved {saved} (credential slot {slot})"
+        record("Planet commercial imagery catalogue", planet)
+    else:
+        results.append({"provider": "Planet", "status": "skipped", "details": "No Planet API key configured"})
+
+    return {
+        "asset_id": asset["id"], "asset_name": asset["name"],
+        "started_period": start.isoformat(), "ended_period": today.isoformat(),
+        "results": results,
+        "successful": sum(item["status"] == "success" for item in results),
+        "unavailable": sum(item["status"] == "unavailable" for item in results),
+        "skipped": sum(item["status"] == "skipped" for item in results),
+    }
