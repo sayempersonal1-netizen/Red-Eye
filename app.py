@@ -13,6 +13,7 @@ import redeye_opie
 
 st.set_page_config(page_title="RED EYE | Global Intelligence", page_icon="🌐", layout="wide")
 storage.init_db()
+storage.seed_starter_assets()
 
 st.markdown("""
 <style>
