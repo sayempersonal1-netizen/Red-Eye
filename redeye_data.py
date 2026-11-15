@@ -113,6 +113,77 @@ def fetch_osm_context(latitude, longitude, radius_m=5000, timeout=60):
                          "attribution": "© OpenStreetMap contributors"}}
 
 
+
+def fetch_osm_global_bbox(bbox, timeout=90):
+    """Discover mapped commercial, industrial, transport and infrastructure features in a global scan tile."""
+    if len(bbox) != 4:
+        raise ValueError("bbox must be [west, south, east, north].")
+    west, south, east, north = [float(value) for value in bbox]
+    if not all(math.isfinite(value) for value in (west, south, east, north)):
+        raise ValueError("Global scan bounds must be finite.")
+    if not (-180 <= west < east <= 180 and -90 <= south < north <= 90):
+        raise ValueError("Global scan bounds are invalid.")
+    if east - west > 12 or north - south > 12:
+        raise ValueError("Global scan tiles are limited to 12 degrees per side.")
+    query = f"""
+    [out:json][timeout:75];
+    (
+      nwr({south},{west},{north},{east})[industrial];
+      nwr({south},{west},{north},{east})[man_made~"works|storage_tank|warehouse|silo|pier|pipeline"];
+      nwr({south},{west},{north},{east})[landuse~"industrial|commercial|port|railway"];
+      nwr({south},{west},{north},{east})[amenity~"ferry_terminal|port|fuel"];
+      nwr({south},{west},{north},{east})[building~"industrial|warehouse"];
+      nwr({south},{west},{north},{east})[aeroway~"aerodrome|terminal"];
+      nwr({south},{west},{north},{east})[railway=yard];
+      nwr({south},{west},{north},{east})[power~"plant|substation"];
+    );
+    out center tags;
+    """
+    response = requests.post(
+        "https://overpass-api.de/api/interpreter", data={"data": query},
+        headers=HEADERS, timeout=timeout,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    features = []
+    for element in payload.get("elements", []):
+        tags = element.get("tags") or {}
+        center = element.get("center") or {}
+        lat = element.get("lat", center.get("lat"))
+        lon = element.get("lon", center.get("lon"))
+        if lat is None or lon is None:
+            continue
+        try:
+            lat, lon = float(lat), float(lon)
+        except (TypeError, ValueError):
+            continue
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
+        category = next((f"{key}={tags[key]}" for key in
+                         ("industrial", "man_made", "landuse", "amenity",
+                          "building", "aeroway", "railway", "power")
+                         if tags.get(key)), "mapped infrastructure")
+        element_type = str(element.get("type", ""))
+        element_id = element.get("id")
+        features.append({
+            "external_id": f"{element_type}/{element_id}",
+            "name": tags.get("name") or tags.get("operator") or tags.get("brand") or "Unnamed mapped feature",
+            "category": category, "latitude": lat, "longitude": lon,
+            "region": f"{south:g},{west:g},{north:g},{east:g}",
+            "metadata": {
+                "osm_type": element_type, "osm_id": element_id, "tags": tags,
+                "source_url": f"https://www.openstreetmap.org/{element_type}/{element_id}",
+                "verification": "OpenStreetMap mapped candidate; not independently verified",
+                "attribution": "© OpenStreetMap contributors",
+            },
+        })
+    return {"source": "OpenStreetMap Overpass global discovery",
+            "features": features,
+            "metadata": {"bbox": [west, south, east, north],
+                         "returned": len(features),
+                         "attribution": "© OpenStreetMap contributors"}}
+
+
 def fetch_fred_observations(api_key, series_id="DCOILWTICO", start_date=None, end_date=None):
     """Retrieve a FRED series using its documented observations endpoint."""
     if not api_key:
