@@ -79,3 +79,10 @@ The vault groups optional credentials by the RED EYE data domains: Earth observa
 The existing NASA FIRMS `MAP_KEY` name is recognized for compatibility. Its presence does not activate fire monitoring; fire/thermal detection remains outside RED EYE's current product scope. The public Earth Search Sentinel-2/Landsat catalogue requires no API key. Credentials only become operational when the corresponding connector is implemented.
 
 Never commit a real `secrets.toml`, add credentials to source code, or share them in chat. Credentials configured in Streamlit are available to the deployed RED EYE application, not directly to ChatGPT.
+
+
+### OPIE Earth-observation connector
+
+RED EYE recognizes `OPIE_API_KEY` in the central credential vault. When configured, the API & integrations page automatically performs a cached authentication ping using OPIE's documented `/opie/pingauth` endpoint and the `opie-key` header. This verifies authentication only; it does not claim that every OPIE data product is already integrated. Product-specific requests will be added against OPIE's API reference, and OPIE fire/thermal products are excluded from RED EYE's scope.
+
+OPIE documentation: https://opie.earth/documentation/
