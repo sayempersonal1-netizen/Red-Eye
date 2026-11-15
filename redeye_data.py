@@ -264,10 +264,7 @@ def fetch_eia_electricity(api_key, state="US", sector="IND", start_period=None, 
 
 
 def fetch_aisstream_snapshot(api_key, bbox, capture_seconds=8, max_messages=300):
-    """Capture a bounded AISstream sample for a bounding box.
-
-    This is a live stream snapshot, not a complete historical vessel archive.
-    """
+    """Capture bounded AIS positions plus static vessel identity/type data."""
     if not api_key:
         raise ValueError("AISSTREAM_API_KEY is not configured.")
     if len(bbox) != 4:
@@ -283,18 +280,17 @@ def fetch_aisstream_snapshot(api_key, bbox, capture_seconds=8, max_messages=300)
         raise ValueError("AISstream bounding box coordinates are invalid.")
     capture_seconds = max(3, min(int(capture_seconds), 30))
     max_messages = max(1, min(int(max_messages), 2000))
-    socket = websocket.create_connection(
-        "wss://stream.aisstream.io/v0/stream", timeout=3,
-    )
-    messages = []
+    socket = websocket.create_connection("wss://stream.aisstream.io/v0/stream", timeout=3)
+    vessels = {}
+    message_count = 0
     try:
         socket.send(json.dumps({
             "APIKey": str(api_key).strip(),
             "BoundingBoxes": [[[south, west], [north, east]]],
-            "FilterMessageTypes": ["PositionReport", "StandardClassBPositionReport"],
+            "FilterMessageTypes": ["PositionReport", "StandardClassBPositionReport", "ShipStaticData"],
         }))
-        deadline = time.monotonic() + max(3, min(int(capture_seconds), 30))
-        while time.monotonic() < deadline and len(messages) < max_messages:
+        deadline = time.monotonic() + capture_seconds
+        while time.monotonic() < deadline and message_count < max_messages:
             try:
                 raw = socket.recv()
             except websocket.WebSocketTimeoutException:
@@ -308,30 +304,43 @@ def fetch_aisstream_snapshot(api_key, bbox, capture_seconds=8, max_messages=300)
             provider_error = item.get("error") or item.get("Error")
             if provider_error:
                 raise RuntimeError(f"AISstream rejected the subscription: {provider_error}")
-            if "Message" in item and isinstance(item["Message"], dict):
-                message = item["Message"]
-                report = message.get("PositionReport") or message.get("StandardClassBPositionReport") or {}
-                meta = item.get("MetaData") or {}
-                if report:
-                    messages.append({
-                        "observed_at": meta.get("time_utc") or "",
-                        "metric": "vessel_position",
-                        "value": 1.0,
-                        "unit": "position report",
-                        "metadata": {
-                            "mmsi": meta.get("MMSI"), "ship_name": meta.get("ShipName"),
-                            "latitude": report.get("Latitude"), "longitude": report.get("Longitude"),
-                            "speed_over_ground": report.get("Sog"),
-                            "course_over_ground": report.get("Cog"),
-                            "navigation_status": report.get("NavigationalStatus"),
-                        },
-                    })
+            message = item.get("Message") or {}
+            meta = item.get("MetaData") or {}
+            mmsi = meta.get("MMSI")
+            if not mmsi or not isinstance(message, dict):
+                continue
+            message_count += 1
+            vessel = vessels.setdefault(str(mmsi), {"mmsi": str(mmsi)})
+            vessel["ship_name"] = (meta.get("ShipName") or vessel.get("ship_name") or "").strip()
+            vessel_type = message.get("ShipStaticData")
+            if isinstance(vessel_type, dict):
+                vessel["ship_type"] = vessel_type.get("Type", vessel.get("ship_type"))
+                vessel["destination"] = (vessel_type.get("Destination") or vessel.get("destination") or "").strip()
+                vessel["call_sign"] = (vessel_type.get("CallSign") or vessel.get("call_sign") or "").strip()
+                vessel["ship_name"] = (vessel_type.get("Name") or vessel.get("ship_name") or "").strip()
+            report = message.get("PositionReport") or message.get("StandardClassBPositionReport") or {}
+            if report:
+                vessel.update({
+                    "latitude": report.get("Latitude"), "longitude": report.get("Longitude"),
+                    "speed_over_ground": report.get("Sog"), "course_over_ground": report.get("Cog"),
+                    "navigation_status": report.get("NavigationalStatus"),
+                    "observed_at": meta.get("time_utc") or "",
+                })
     finally:
         socket.close()
-    return {"source": "AISstream", "rows": messages,
-            "metadata": {"capture_seconds": capture_seconds, "message_count": len(messages),
-                         "bbox": bbox, "coverage_note": "Bounded live sample; not a complete vessel history."}}
-
+    rows = []
+    for vessel in vessels.values():
+        if vessel.get("latitude") is None or vessel.get("longitude") is None:
+            continue
+        rows.append({
+            "observed_at": vessel.get("observed_at") or "",
+            "metric": "vessel_position", "value": 1.0, "unit": "position report",
+            "metadata": vessel,
+        })
+    return {"source": "AISstream", "rows": rows,
+            "metadata": {"capture_seconds": capture_seconds, "message_count": message_count,
+                         "vessels_with_positions": len(rows), "bbox": bbox,
+                         "coverage_note": "Bounded live AIS sample with static vessel metadata where broadcast; not a complete vessel history."}}
 
 def search_planet_scenes(api_key, bbox, start_date, end_date, max_cloud=40, limit=50):
     """Search Planet's imagery catalogue using its documented quick-search API.
