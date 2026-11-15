@@ -32,6 +32,17 @@ class IntelligenceReportTests(unittest.TestCase):
         self.assertIn("Interpretation and limitations", text)
         self.assertIn("not proof", text)
 
+    def test_forecast_timestamps_do_not_count_as_future_observations(self):
+        from datetime import timedelta
+        future = (self.now + timedelta(days=2)).isoformat()
+        records = [{"source": "OpenWeather Forecast", "metric": "forecast_temperature",
+                    "unit": "°C", "observed_at": future, "value": 30,
+                    "metadata": {"source_product": "5_day_3_hour_forecast"}}]
+        result = assess_data_quality(self.asset, records, [], [], self.now)
+        timestamp = next(item for item in result["checks"] if item["check"] == "Timestamp integrity")
+        self.assertTrue(timestamp["passed"])
+        self.assertEqual(result["latest_observation_age_days"], None)
+
     def test_invalid_coordinates_flagged(self):
         asset = dict(self.asset, latitude=200)
         result = assess_data_quality(asset, [], [], [], self.now)
