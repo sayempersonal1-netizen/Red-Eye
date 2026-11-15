@@ -74,6 +74,7 @@ def compare_index_layers(previous, current, threshold=0.15, valid_mask=None):
         "changed_percent_of_valid_pixels": (100.0 * changed_count / valid_count) if valid_count else 0.0,
         "positive_change_pixels": int(positive.sum()),
         "negative_change_pixels": int(negative.sum()),
+        "mean_change": float(np.mean(difference[valid])) if valid_count else None,
         "mean_absolute_change": float(np.mean(np.abs(difference[valid]))) if valid_count else None,
         "threshold": float(threshold),
         "warning": "Index shifts are spectral indicators, not verified land-cover or operational changes. Clouds, shadows, seasonality, atmosphere and registration errors can affect results.",
