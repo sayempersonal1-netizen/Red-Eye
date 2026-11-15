@@ -53,3 +53,8 @@ Global commercial, industrial, economic, environmental and logistical intelligen
 - Account for cloud, sensor, seasonal, revisit and viewing-geometry effects.
 - Display confidence and uncertainty; use human review for consequential claims.
 - Respect provider terms, privacy, licensing and applicable law.
+
+
+## Integration credentials
+
+Optional provider credentials are read centrally through `redeye_secrets.py` from Streamlit Secrets or local environment variables. The UI displays presence/counts only. One provider may have multiple values represented as a TOML list. Credentials are grouped by Earth observation, geospatial, maritime/logistics, weather/environment, economic/commodity data and AI. The legacy NASA FIRMS `MAP_KEY` is recognized but does not enable a fire-monitoring workflow.
