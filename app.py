@@ -101,35 +101,114 @@ start_embedded_scheduler()
 
 st.markdown("""
 <style>
-:root {color-scheme:light;--re-ink:#f5f7fb;--re-panel:#ffffff;--re-panel-2:#f0f4f9;--re-line:#dbe3ee;--re-muted:#58677c;--re-text:#152238;--re-accent:#2457d6;--re-cyan:#087e9b}
-.stApp {background:#f5f7fb;color:var(--re-text)}
-.block-container {padding-top:1.5rem;padding-bottom:3rem;max-width:1840px}
-[data-testid="stHeader"] {background:rgba(255,255,255,.94)}
-[data-testid="stAppViewContainer"] {background:#f5f7fb}
-[data-testid="stMetric"] {background:#fff;border:1px solid var(--re-line);padding:18px 20px;border-radius:13px;box-shadow:0 4px 16px rgba(25,45,75,.055)}
-[data-testid="stMetricLabel"] {color:#58677c;font-size:.72rem;letter-spacing:.09em;text-transform:uppercase}
-div[data-testid="stMetricValue"] {font-size:1.72rem;font-weight:720;color:#14213a;letter-spacing:-.035em}
-div[data-testid="stMetricDelta"] {font-size:.78rem}
-section[data-testid="stSidebar"] {background:#fff;border-right:1px solid #dbe3ee}
-section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {color:#46566d}
-section[data-testid="stSidebar"] [data-testid="stRadio"] label {padding:.34rem .2rem;color:#182840}
-h1,h2,h3 {letter-spacing:-.035em;color:#152238}
-h1 {font-size:2.3rem!important;font-weight:760!important;letter-spacing:-.055em!important}
-h2 {font-size:1.48rem!important;font-weight:700!important}
-h3 {font-size:1.06rem!important;font-weight:650!important}
-p,li,label,[data-testid="stMarkdownContainer"],[data-testid="stCaptionContainer"] {color:#26364d}
-[data-testid="stDataFrame"] {border:1px solid var(--re-line);border-radius:10px;overflow:hidden;background:#fff}
-[data-testid="stPlotlyChart"],[data-testid="stVegaLiteChart"] {background:#fff;border:1px solid var(--re-line);border-radius:11px;padding:8px}
-div.stButton > button[kind="primary"] {background:#2457d6;border:1px solid #2457d6;color:#fff;font-weight:750;letter-spacing:.01em}
-div.stButton > button {border-radius:10px;min-height:2.65rem;border:1px solid #cbd6e4;background:#fff;color:#1b2b44;font-weight:620;transition:all .16s ease}
-div.stButton > button:hover {border-color:#2457d6;color:#1748b2;background:#f2f6ff;transform:translateY(-1px)}
-div[data-testid="stAlert"] {border-radius:10px;border:1px solid var(--re-line);color:#24344c}
-div[data-testid="stExpander"] {border:1px solid var(--re-line);border-radius:12px;background:#fff}
-div[data-testid="stTabs"] button {font-weight:650;color:#26364d}
-hr {border-color:#dbe3ee}
-small,.stCaption {color:#58677c}
-input,textarea,[data-baseweb="select"] > div {background:#fff!important;color:#152238!important}
-[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {color:#26364d}
+:root {
+  color-scheme: dark;
+  --re-bg: #0b0f14;
+  --re-surface: #111821;
+  --re-surface-2: #151f2a;
+  --re-surface-3: #1a2632;
+  --re-line: #263342;
+  --re-line-soft: #1d2935;
+  --re-text: #e8edf3;
+  --re-muted: #93a1b2;
+  --re-subtle: #6f7e90;
+  --re-red: #d84a4a;
+  --re-red-soft: rgba(216,74,74,.13);
+  --re-green: #48b58b;
+  --re-amber: #d6a653;
+}
+html, body, [data-testid="stAppViewContainer"], .stApp {
+  background: var(--re-bg) !important;
+  color: var(--re-text) !important;
+}
+.stApp { background-image: radial-gradient(ellipse at 50% -18%, rgba(52,72,94,.20), transparent 48%) !important; }
+.block-container { max-width: 1780px; padding-top: 1.55rem; padding-bottom: 3.5rem; }
+[data-testid="stHeader"] { background: rgba(11,15,20,.88); border-bottom: 1px solid rgba(38,51,66,.55); }
+[data-testid="stToolbar"] { right: 1.5rem; }
+[data-testid="stDecoration"] { background: var(--re-red); }
+h1,h2,h3,h4,h5,h6 { color: var(--re-text) !important; letter-spacing: -.035em; }
+h1 { font-size: 2.15rem !important; font-weight: 760 !important; letter-spacing: -.055em !important; }
+h2 { font-size: 1.38rem !important; font-weight: 700 !important; }
+h3 { font-size: 1.04rem !important; font-weight: 680 !important; }
+p,li,label,[data-testid="stMarkdownContainer"],[data-testid="stCaptionContainer"] { color: #c2ccd7; }
+[data-testid="stCaptionContainer"], .stCaption { color: var(--re-muted) !important; }
+a { color: #e17a7a !important; text-decoration-color: rgba(225,122,122,.45) !important; }
+a:hover { color: #ff9999 !important; }
+hr { border-color: var(--re-line) !important; margin: 1.25rem 0 !important; }
+section[data-testid="stSidebar"] {
+  background: #0e141b !important;
+  border-right: 1px solid var(--re-line) !important;
+}
+section[data-testid="stSidebar"] > div { background: #0e141b !important; }
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p { color: var(--re-muted) !important; }
+section[data-testid="stSidebar"] h2 { color: #f2f5f8 !important; letter-spacing: .08em !important; font-size: 1.02rem !important; }
+section[data-testid="stSidebar"] [data-testid="stRadio"] > label,
+section[data-testid="stSidebar"] [data-testid="stSelectbox"] > label { color: var(--re-muted) !important; }
+section[data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] { gap: .25rem; }
+section[data-testid="stSidebar"] [data-testid="stRadio"] label {
+  border: 1px solid transparent; border-radius: 9px; padding: .48rem .62rem;
+  transition: background .15s ease, border-color .15s ease;
+}
+section[data-testid="stSidebar"] [data-testid="stRadio"] label:hover {
+  background: #17212c; border-color: #2a3949;
+}
+section[data-testid="stSidebar"] [data-testid="stRadio"] label p { color: #d6dee7 !important; font-weight: 620; }
+section[data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) {
+  background: var(--re-red-soft); border-color: rgba(216,74,74,.32);
+}
+section[data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) p { color: #fff !important; }
+[data-testid="stMetric"] {
+  background: linear-gradient(145deg, #151f29, #111821) !important;
+  border: 1px solid var(--re-line) !important;
+  border-radius: 12px !important; padding: 17px 18px !important;
+  box-shadow: 0 8px 22px rgba(0,0,0,.12) !important;
+}
+[data-testid="stMetricLabel"] { color: var(--re-muted) !important; font-size: .69rem !important; letter-spacing: .105em !important; text-transform: uppercase; }
+div[data-testid="stMetricValue"] { color: #f2f5f8 !important; font-size: 1.75rem !important; font-weight: 740 !important; letter-spacing: -.045em; }
+div[data-testid="stMetricDelta"] { font-size: .76rem !important; }
+[data-testid="stDataFrame"],[data-testid="stTable"] {
+  border: 1px solid var(--re-line) !important; border-radius: 10px !important; overflow: hidden;
+  background: var(--re-surface) !important;
+}
+[data-testid="stPlotlyChart"],[data-testid="stVegaLiteChart"],[data-testid="stPyplot"] {
+  background: var(--re-surface) !important; border: 1px solid var(--re-line) !important;
+  border-radius: 11px !important; padding: 7px !important;
+}
+div.stButton > button {
+  min-height: 2.55rem; border-radius: 9px !important; border: 1px solid #344456 !important;
+  background: #17212c !important; color: #e7edf4 !important; font-weight: 650 !important;
+  transition: all .16s ease;
+}
+div.stButton > button:hover { border-color: #b84c4c !important; color: #fff !important; background: #202a35 !important; transform: translateY(-1px); }
+div.stButton > button[kind="primary"] {
+  background: #b83e42 !important; border-color: #c64a4d !important; color: #fff !important;
+  box-shadow: 0 5px 16px rgba(184,62,66,.18);
+}
+div.stButton > button[kind="primary"]:hover { background: #ce4d51 !important; border-color: #e06a6d !important; }
+[data-testid="stTabs"] button { color: var(--re-muted) !important; font-weight: 650 !important; }
+[data-testid="stTabs"] button[aria-selected="true"] { color: #fff !important; border-bottom-color: var(--re-red) !important; }
+div[data-testid="stExpander"] {
+  background: var(--re-surface) !important; border: 1px solid var(--re-line) !important;
+  border-radius: 11px !important;
+}
+div[data-testid="stExpander"] summary { color: var(--re-text) !important; }
+div[data-testid="stAlert"] { background: #151f29 !important; border: 1px solid var(--re-line) !important; border-radius: 10px !important; color: var(--re-text) !important; }
+[data-testid="stAlert"] p { color: #d6dee7 !important; }
+input,textarea,[data-baseweb="select"] > div,[data-baseweb="input"] > div {
+  background: #111a23 !important; color: var(--re-text) !important;
+  border-color: #344456 !important; border-radius: 8px !important;
+}
+[data-baseweb="popover"],[data-baseweb="menu"],[role="listbox"] { background: #17212c !important; border-color: var(--re-line) !important; }
+[data-baseweb="menu"] *,[role="option"] { color: var(--re-text) !important; }
+[data-testid="stProgressBar"] > div > div { background: var(--re-red) !important; }
+[data-testid="stStatusWidget"] { background: #111821 !important; border-color: var(--re-line) !important; }
+[data-testid="stMarkdownContainer"] code { background: #202b37; color: #f0b1b1; border-radius: 4px; padding: .12rem .3rem; }
+[data-testid="stVerticalBlockBorderWrapper"] { border-color: var(--re-line) !important; background: rgba(17,24,33,.62) !important; border-radius: 12px !important; }
+@media (max-width: 900px) {
+  .block-container { padding-left: 1rem; padding-right: 1rem; padding-top: 1rem; }
+  h1 { font-size: 1.75rem !important; }
+  [data-testid="stMetric"] { padding: 13px !important; }
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -186,12 +265,16 @@ def render_asset_map(assets, center_lat=18, center_lon=0):
     return build_globe_figure(assets, center_lat=center_lat, center_lon=center_lon)
 
 
-st.title("🌐 RED EYE")
-st.caption("GLOBAL COMMERCIAL · INDUSTRIAL · ECONOMIC INTELLIGENCE")
-st.markdown(
-    "Monitor real-world businesses, facilities, infrastructure and supply-chain activity "
-    "with satellite imagery, public datasets, geospatial analysis and AI."
-)
+st.markdown("""
+<div style="display:flex;align-items:center;gap:12px;margin:0 0 1.15rem 0;padding:0 0 .9rem 0;border-bottom:1px solid #263342;">
+  <div style="width:34px;height:34px;display:grid;place-items:center;border:1px solid rgba(216,74,74,.55);border-radius:9px;color:#e36a6a;font-size:19px;font-weight:800;">R</div>
+  <div>
+    <div style="font-size:1.02rem;line-height:1.15;font-weight:800;letter-spacing:.16em;color:#f1f4f7;">RED EYE</div>
+    <div style="font-size:.64rem;line-height:1.5;letter-spacing:.17em;color:#8795a5;">GLOBAL INTELLIGENCE PLATFORM</div>
+  </div>
+  <div style="margin-left:auto;font-size:.66rem;letter-spacing:.12em;color:#7f8d9d;border:1px solid #263342;border-radius:6px;padding:6px 9px;">LIVE WORKSPACE</div>
+</div>
+""", unsafe_allow_html=True)
 
 assets = storage.list_assets()
 observations = storage.list_observations()
@@ -206,6 +289,7 @@ with st.sidebar:
         st.session_state["workspace_nav"] = requested_workspace
     workspace = st.radio(
         "Workspace", workspace_options, index=0, key="workspace_nav",
+        format_func=lambda value: {"Overview": "Command Centre", "Monitor": "Monitoring", "Intelligence": "Intelligence"}.get(value, value),
         label_visibility="collapsed",
     )
     requested_section = st.session_state.pop("requested_section", None)
