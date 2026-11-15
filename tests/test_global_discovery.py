@@ -13,6 +13,58 @@ class GlobalDiscoveryTests(unittest.TestCase):
         self.assertTrue(any(west <= 0 <= east and south <= 0 <= north
                             for west, south, east, north in tiles))
 
+    @patch("redeye_global.storage.add_asset", return_value="new-asset")
+    @patch("redeye_global.storage.list_assets", return_value=[])
+    @patch("redeye_global.storage.list_global_discoveries")
+    def test_promotes_named_osm_facilities_to_monitoring_targets(self, discoveries, assets, add_asset):
+        discoveries.return_value = [{
+            "external_id": "way/123", "name": "Example Refinery",
+            "latitude": 25.0, "longitude": 50.0,
+            "metadata": {
+                "source_url": "https://www.openstreetmap.org/way/123",
+                "tags": {"industrial": "refinery", "addr:city": "Example City"},
+            },
+        }]
+        result = redeye_global.promote_osm_discoveries(limit=1)
+        self.assertEqual(result["promoted"], 1)
+        self.assertEqual(result["asset_ids"], ["new-asset"])
+        payload = add_asset.call_args.args[0]
+        self.assertEqual(payload["sector"], "Oil & energy")
+        self.assertEqual(payload["asset_type"], "Refinery")
+        self.assertIn("OpenStreetMap", payload["monitoring_objective"])
+        self.assertEqual(payload["location"], "Example City")
+
+    def test_does_not_promote_unnamed_or_unqualified_discoveries(self):
+        unnamed = {
+            "name": "Unnamed mapped feature", "latitude": 1, "longitude": 2,
+            "metadata": {"tags": {"industrial": "refinery"}},
+        }
+        unqualified = {
+            "name": "Cargo vessel", "latitude": 1, "longitude": 2,
+            "metadata": {"tags": {"ship:type": "cargo"}},
+        }
+        with patch("redeye_global.storage.list_global_discoveries", return_value=[unnamed, unqualified]), \
+             patch("redeye_global.storage.list_assets", return_value=[]), \
+             patch("redeye_global.storage.add_asset") as add_asset:
+            result = redeye_global.promote_osm_discoveries(limit=5)
+        self.assertEqual(result["promoted"], 0)
+        add_asset.assert_not_called()
+
+    def test_skips_existing_target_at_same_name_and_location(self):
+        discovery = {
+            "name": "Existing Refinery", "latitude": 25.0, "longitude": 50.0,
+            "metadata": {"tags": {"industrial": "refinery"}},
+        }
+        existing = [{
+            "name": "Existing Refinery", "latitude": 25.001, "longitude": 50.001,
+        }]
+        with patch("redeye_global.storage.list_global_discoveries", return_value=[discovery]), \
+             patch("redeye_global.storage.list_assets", return_value=existing), \
+             patch("redeye_global.storage.add_asset") as add_asset:
+            result = redeye_global.promote_osm_discoveries(limit=5)
+        self.assertEqual(result["promoted"], 0)
+        add_asset.assert_not_called()
+
     @patch("redeye_global.storage.list_global_observations", return_value=[{}])
     @patch("redeye_global.storage.list_global_discoveries", return_value=[{}])
     @patch("redeye_global.storage.set_global_scan_state")
