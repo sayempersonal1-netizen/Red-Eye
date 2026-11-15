@@ -221,12 +221,22 @@ def main():
     scheduler.add_job(run_raster_cycle, "interval", minutes=raster_interval,
                       id="global_multispectral_raster_monitor", max_instances=1,
                       coalesce=True, misfire_grace_time=3600)
-    LOG.info("RED EYE worker starting; collection=%s minutes, raster=%s minutes",
-             interval, raster_interval)
-    # A transient DB, object-store or provider failure during boot must not
-    # prevent the scheduler from starting and retrying on its next interval.
+    global_interval = max(15, int(os.getenv("REDEYE_GLOBAL_DISCOVERY_INTERVAL_MINUTES", "60")))
+    def run_global_discovery():
+        import redeye_global
+        result = redeye_global.run_global_cycle()
+        LOG.info("Global discovery cycle complete: %s", result.get("results"))
+        storage.update_worker_status("running", detail="Global discovery and asset monitoring active")
+        return result
+    scheduler.add_job(run_global_discovery, "interval", minutes=global_interval,
+                      id="asset_independent_global_discovery", max_instances=1,
+                      coalesce=True, misfire_grace_time=1800)
+    LOG.info("RED EYE worker starting; asset collection=%s min, global discovery=%s min, raster=%s min",
+             interval, global_interval, raster_interval)
+    # Start the scheduler even if one provider or data service is temporarily unavailable.
     _run_startup_job("cross-source collection", run_cycle)
     _run_startup_job("multispectral raster collection", run_raster_cycle)
+    _run_startup_job("asset-independent global discovery", run_global_discovery)
     scheduler.start()
 
 
