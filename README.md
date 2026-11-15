@@ -53,13 +53,27 @@ The Cross-source data page can retrieve historical Open-Meteo reanalysis (no key
 - **Collection:** `sentinel-2-l2a`
 - **Search endpoint:** `POST /search`
 
-Earth Search is a public best-effort catalogue. Service availability, item coverage and asset links can change. Scene-level cloud cover is not a guarantee that the facility area is cloud-free. The catalogue search stores scene metadata and links. When Sentinel Hub credentials and account access are configured, the automatic comparison workflow retrieves two Sentinel-2 RGB mosaics directly and runs deterministic pixel comparison; full archive scene downloads, rigorous cloud masking and geospatial co-registration remain under development.
+Earth Search is a public best-effort catalogue. Service availability, item coverage and asset links can change. Scene-level cloud cover is not a guarantee that the facility area is cloud-free. The catalogue search stores scene metadata and links. When Sentinel Hub credentials and account access are configured, the multispectral workflow retrieves two georeferenced six-band Sentinel-2 mosaics, masks SCL cloud/shadow/invalid classes, checks grid alignment, calculates NDVI/NDWI/NDBI change metrics and stores GeoTIFF plus JSON artifacts. The Process API returns a least-cloud mosaic over a requested date window; it does not expose the exact contributing acquisition timestamp in this implementation.
 
 ## Database and deployment notes
 
-The app uses SQLite at `data/redeye.db` by default. Set `REDEYE_DB_PATH` to choose another writable path. SQLite is suitable for this single-instance prototype and local development.
+The app uses SQLite at `data/redeye.db` for local development by default. Set `DATABASE_URL` to use PostgreSQL; the production adapter creates PostGIS geometry for registered assets and adds a spatial index. Large raster products are stored through the local object-store adapter or S3-compatible storage configured with `REDEYE_S3_*` variables.
 
 **Important:** Streamlit Community Cloud's local filesystem is not a durable production database. For reliable long-term data retention after redeployments or instance replacement, configure a managed PostgreSQL/PostGIS database and migrate the storage layer before treating the hosted app as a permanent registry. Do not store secrets in the repository.
+
+## Self-hosted production stack
+
+The repository includes a Docker Compose deployment with separate Streamlit and scheduled-worker containers, PostgreSQL/PostGIS for durable relational and spatial storage, and MinIO (S3-compatible) object storage for large GeoTIFF and JSON analysis artifacts.
+
+1. Copy `.env.example` to `.env` and replace the local database and object-store passwords with strong URL-safe values.
+2. Add Sentinel Hub OAuth credentials (`SENTINEL_HUB_CLIENT_ID` and `SENTINEL_HUB_CLIENT_SECRET`) to enable automatic multispectral processing. Add other provider credentials only where the corresponding account access exists.
+3. Run `docker compose up --build -d`.
+4. Open the app at `http://localhost:8501`. MinIO administration is available at `http://localhost:9001`.
+5. Inspect the worker with `docker compose logs -f worker`.
+
+The worker performs scheduled provider collection and a separate daily Sentinel-2 multispectral comparison for each registered asset when Sentinel Hub credentials are configured. Tune the intervals, search radius, cloud threshold and output resolution with the `REDEYE_*` environment settings. Provider quotas, account entitlements, image availability and operating costs still apply.
+
+The default local Docker passwords are examples only. Do not expose MinIO/PostgreSQL administration ports publicly without TLS, firewall rules, strong credentials and an operational backup policy. This Compose stack is a self-hosted single-node deployment baseline, not a high-availability managed service.
 
 ## Intelligence sectors
 
