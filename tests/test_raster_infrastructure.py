@@ -1,0 +1,64 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+from datetime import date
+from io import BytesIO
+
+import numpy as np
+from PIL import Image
+import rasterio
+from rasterio.io import MemoryFile
+from rasterio.transform import from_bounds
+
+import redeye_raster as raster
+from redeye_object_store import ObjectStore
+
+
+class RasterTests(unittest.TestCase):
+    def make_geotiff(self):
+        data = np.zeros((6, 32, 32), dtype=np.float32)
+        data[0] = 0.2
+        data[1] = 0.3
+        data[2] = 0.1
+        data[3] = 0.6
+        data[4] = 0.25
+        data[5] = 4
+        data[5, :4, :] = 9
+        buffer = BytesIO()
+        with rasterio.open(buffer, "w", driver="GTiff", width=32, height=32,
+                           count=6, dtype="float32", crs="EPSG:4326",
+                           transform=from_bounds(90, 23, 91, 24, 32, 32)) as ds:
+            ds.write(data)
+        return buffer.getvalue()
+
+    @patch("redeye_raster.requests.post")
+    def test_fetch_masks_cloud_and_returns_reflectance(self, post):
+        response = Mock(status_code=200, content=self.make_geotiff())
+        post.return_value = response
+        scene = raster.fetch_multispectral("token", [90, 23, 91, 24],
+                                           date(2026, 11, 1), width=32, height=32)
+        self.assertEqual(scene["bands"]["red"].shape, (32, 32))
+        self.assertEqual(int(scene["valid_mask"].sum()), 28 * 32)
+        self.assertEqual(scene["metadata"]["masked_pixel_count"], 128)
+        self.assertIn("SCL", raster.EVALSCRIPT)
+
+    def test_analyze_and_compare_indices(self):
+        def make_scene(nir):
+            bands = {"red": np.full((32, 32), 0.2), "green": np.full((32, 32), 0.3),
+                     "blue": np.full((32, 32), 0.1), "nir": np.full((32, 32), nir),
+                     "swir": np.full((32, 32), 0.25)}
+            return {"bands": bands, "valid_mask": np.ones((32, 32), dtype=bool)}
+        result = raster.compare_multispectral(make_scene(0.6), make_scene(0.3))
+        self.assertIn("NDVI", result["comparisons"])
+        self.assertEqual(result["comparisons"]["NDVI"]["changed_pixels"], 1024)
+
+    def test_object_store_local_round_trip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = ObjectStore(local_root=folder)
+            ref = store.put_bytes(b"raster-bytes", "asset/a.tif", "image/tiff")
+            self.assertEqual(store.get_bytes(ref), b"raster-bytes")
+
+
+if __name__ == "__main__":
+    unittest.main()
