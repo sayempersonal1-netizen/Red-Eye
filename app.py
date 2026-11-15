@@ -171,12 +171,14 @@ elif page == "Asset registry":
 
 elif page == "Satellite intelligence":
     st.subheader("Satellite imagery discovery")
-    st.write("Search the public Element 84 Earth Search STAC catalogue for Sentinel-2 Level-2A scenes covering a registered facility. This retrieves scene metadata and source links; it does not yet run image classification or change detection.")
+    st.write("Search public Earth Search STAC catalogues for satellite scenes covering a registered facility. This retrieves scene metadata and source links; it does not yet run image classification or change detection.")
     if not assets:
         st.info("Register an asset first.")
     else:
         selected_label = st.selectbox("Monitored asset", [asset_label(a) for a in assets])
         selected_asset = next(a for a in assets if asset_label(a) == selected_label)
+        collection_label = st.selectbox("Satellite dataset", list(imagery.COLLECTIONS))
+        collection_id = imagery.COLLECTIONS[collection_label]
         col_a, col_b, col_c = st.columns(3)
         with col_a:
             start_date = st.date_input("From", value=date.today() - timedelta(days=90), max_value=date.today())
@@ -196,16 +198,16 @@ elif page == "Satellite intelligence":
             else:
                 with st.spinner("Searching the public satellite catalogue…"):
                     try:
-                        result = imagery.search_sentinel2(
+                        result = imagery.search_catalogue(
                             selected_asset["latitude"], selected_asset["longitude"],
-                            radius_km, start_date, end_date, max_cloud, result_limit,
+                            radius_km, start_date, end_date, collection_id, max_cloud, result_limit,
                         )
                         saved_ids = storage.save_scenes(selected_asset["id"], result["items"])
                         st.session_state["last_stac_asset"] = selected_asset["id"]
                         st.session_state["last_stac_items"] = result["items"]
                         st.session_state["last_stac_bbox"] = result["bbox"]
                         st.success(
-                            f"Catalogue returned {result['returned']} scene(s); "
+                            f"{collection_label}: catalogue returned {result['returned']} scene(s); "
                             f"{len(result['items'])} met the cloud-cover filter. "
                             f"{len(saved_ids)} scene record(s) saved."
                         )
