@@ -10,6 +10,8 @@ RED EYE is a global intelligence platform in development for observing businesse
 - Global map of registered assets.
 - Persistent SQLite asset registry with sector, facility type, location, coordinates and monitoring objective.
 - Sentinel-2 Level-2A and Landsat Collection 2 Level-2 scene discovery through the public Element 84 Earth Search STAC API.
+- Optional Sentinel Hub OAuth/Process API connector for direct RGB satellite-image retrieval when client credentials and account access are configured.
+- Automatic two-date satellite image retrieval and deterministic pixel comparison for registered assets when Sentinel Hub credentials are configured; manual uploads remain a fallback.
 - Search imagery by asset coordinates, search radius, date range, dataset and maximum scene cloud cover.
 - Scene metadata, thumbnails when provided, direct source asset links and side-by-side visual preview comparison.
 - Persisted satellite scene catalogue linked to each monitored asset.
@@ -59,7 +61,7 @@ The app uses SQLite at `data/redeye.db` by default. Set `REDEYE_DB_PATH` to choo
 ## Roadmap
 
 1. **Completed foundation:** persistent asset registry, evidence log and Sentinel-2 scene discovery.
-2. Historical image retrieval, visual comparison, cloud/quality masking and geometric alignment.
+2. Expand automatic historical image retrieval, cloud/quality masking, geospatial co-registration and validated change measurements.
 3. Sector-specific computer vision for facilities and observable physical activity.
 4. Additional imagery and permitted public-data connectors (for example AIS, public company disclosures and government statistics).
 5. Historical baselines, anomaly scoring, cross-location comparisons and evidence-linked reports.
@@ -86,3 +88,8 @@ Never commit a real `secrets.toml`, add credentials to source code, or share the
 RED EYE recognizes `OPIE_API_KEY` in the central credential vault. When configured, the API & integrations page automatically performs a cached authentication ping using OPIE's documented `/opie/pingauth` endpoint and the `opie-key` header. This verifies authentication only; it does not claim that every OPIE data product is already integrated. Product-specific requests will be added against OPIE's API reference, and OPIE fire/thermal products are excluded from RED EYE's scope.
 
 OPIE documentation: https://opie.earth/documentation/
+
+
+### Sentinel Hub connector
+
+Configure `SENTINEL_HUB_CLIENT_ID` and `SENTINEL_HUB_CLIENT_SECRET` in Streamlit Secrets to enable automatic Sentinel-2 RGB retrieval for registered asset coordinates. RED EYE obtains a short-lived OAuth token and requests a least-cloudy mosaic within a date window around each target date. The image-comparison page can retrieve both dates and run the deterministic comparison without manual uploads. Availability, quota and processing limits remain subject to the Sentinel Hub account. Authentication and retrieval are implemented in `redeye_sentinelhub.py`.
