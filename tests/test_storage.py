@@ -39,6 +39,23 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["asset_name"], "Test refinery")
 
+    def test_raster_product_round_trip(self):
+        asset_id = storage.add_asset({
+            "name": "Raster test site", "sector": "Agriculture & food",
+            "asset_type": "Farmland", "location": "Test field",
+            "latitude": 10, "longitude": 20,
+        })
+        reference = {"backend": "local", "path": "data/objects/report.json"}
+        metadata = {"valid_pixels": 100, "stored_result": reference}
+        product = storage.save_raster_product(
+            asset_id, "sentinel2_multispectral_change",
+            "2026-11-15", "2026-10-16", reference, metadata,
+        )
+        self.assertEqual(product["backend"], "local")
+        history = storage.list_raster_products(asset_id)
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["metadata"]["valid_pixels"], 100)
+
     def test_asset_delete_cascades(self):
         asset_id = storage.add_asset({
             "name": "Test port", "sector": "Maritime & shipping",
