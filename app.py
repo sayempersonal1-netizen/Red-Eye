@@ -259,8 +259,27 @@ if page == "Global overview":
                     "Measurements": sum(1 for x in external_records if x.get("asset_id") == aid),
                     "Open alerts": sum(1 for x in open_alerts if x.get("asset_id") == aid),
                 })
-            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-            st.download_button("Export operational inventory", pd.DataFrame(rows).to_csv(index=False).encode("utf-8"), "red-eye-operational-inventory.csv", "text/csv")
+            inventory_df = pd.DataFrame(rows)
+            filter_a, filter_b, filter_c = st.columns([1.2, 1.4, 1])
+            with filter_a:
+                inventory_search = st.text_input("Search assets", placeholder="Name or location", key="overview_inventory_search")
+            with filter_b:
+                inventory_sectors = st.multiselect("Sector filter", sorted(inventory_df["Sector"].unique()), key="overview_inventory_sectors")
+            with filter_c:
+                alerts_only = st.checkbox("Open alerts only", key="overview_inventory_alerts_only")
+            filtered_inventory = inventory_df.copy()
+            if inventory_search.strip():
+                search_mask = filtered_inventory.astype(str).apply(
+                    lambda column: column.str.contains(inventory_search.strip(), case=False, na=False)
+                ).any(axis=1)
+                filtered_inventory = filtered_inventory[search_mask]
+            if inventory_sectors:
+                filtered_inventory = filtered_inventory[filtered_inventory["Sector"].isin(inventory_sectors)]
+            if alerts_only:
+                filtered_inventory = filtered_inventory[filtered_inventory["Open alerts"] > 0]
+            st.caption(f"Showing {len(filtered_inventory)} of {len(inventory_df)} registered assets")
+            st.dataframe(filtered_inventory, use_container_width=True, hide_index=True)
+            st.download_button("Export filtered operational inventory", filtered_inventory.to_csv(index=False).encode("utf-8"), "red-eye-operational-inventory.csv", "text/csv")
         else:
             st.info("Register assets to populate the inventory.")
     with tab_alerts:
