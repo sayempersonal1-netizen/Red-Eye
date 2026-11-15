@@ -198,6 +198,19 @@ def collect_asset(asset, storage, secrets, lookback_days=30, radius_km=5):
     else:
         results.append({"provider": "AISstream", "status": "skipped", "details": "Not applicable to this asset type"})
 
+    firms_keys = secrets.get_secret_values("MAP_KEY") + secrets.get_secret_values("NASA_FIRMS_MAP_KEY")
+    firms_keys = list(dict.fromkeys(firms_keys))
+    if firms_keys:
+        def firms():
+            bbox = imagery.point_buffer_bbox(asset["latitude"], asset["longitude"], radius_km)
+            result, slot = _try_keys(firms_keys, lambda key: data.fetch_firms_hotspots(
+                key, bbox, source="VIIRS_NOAA21_NRT", day_range=1))
+            saved = storage.save_external_observations(asset["id"], result["source"], result["rows"])
+            return f"{len(result['rows'])} nearby satellite hotspot detections; saved {saved} environmental-context records (credential slot {slot})"
+        record("NASA FIRMS environmental hotspot context", firms)
+    else:
+        results.append({"provider": "NASA FIRMS", "status": "skipped", "details": "No MAP_KEY configured"})
+
     planet_keys = secrets.get_secret_values("PLANET_API_KEY")
     if planet_keys:
         def planet():
