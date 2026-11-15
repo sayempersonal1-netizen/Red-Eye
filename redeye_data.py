@@ -316,3 +316,41 @@ def search_nasa_cmr_granules(earthdata_token, bbox, start_date, end_date,
             "metadata": {"short_name": short_name, "bbox": bbox,
                          "start_date": str(start_date), "end_date": str(end_date),
                          "returned": len(entries)}}
+
+
+def fetch_alpha_vantage_commodity(api_key, function="WTI", interval="monthly"):
+    """Fetch documented Alpha Vantage commodity price history."""
+    if not api_key:
+        raise ValueError("ALPHAVANTAGE_API_KEY is not configured.")
+    allowed = {"WTI", "BRENT", "NATURAL_GAS", "COPPER", "ALUMINUM",
+               "WHEAT", "CORN", "COTTON", "SUGAR", "COFFEE"}
+    function = str(function).upper()
+    if function not in allowed:
+        raise ValueError("Unsupported commodity function.")
+    if interval not in {"daily", "weekly", "monthly"}:
+        raise ValueError("interval must be daily, weekly or monthly.")
+    payload = _request_json(
+        "https://www.alphavantage.co/query",
+        params={"function": function, "interval": interval,
+                "apikey": str(api_key).strip()},
+    )
+    if payload.get("Error Message") or payload.get("Note") or payload.get("Information"):
+        raise RuntimeError(str(payload.get("Error Message") or payload.get("Note") or payload.get("Information")))
+    rows = []
+    for item in payload.get("data", []):
+        value = item.get("value")
+        if value in (None, "", "."):
+            continue
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError):
+            continue
+        rows.append({
+            "observed_at": item.get("date", ""), "metric": function,
+            "value": numeric, "unit": payload.get("unit", "provider-defined commodity price unit"),
+            "metadata": {"interval": payload.get("interval", interval),
+                         "name": payload.get("name", function)},
+        })
+    return {"source": "Alpha Vantage Commodities", "rows": rows,
+            "metadata": {"function": function, "interval": interval, "count": len(rows),
+                         "unit": payload.get("unit")}}
