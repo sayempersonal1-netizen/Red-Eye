@@ -1,5 +1,5 @@
 from datetime import date, timedelta
-from io import BytesIO
+from io import BytesIO\nimport json
 
 from PIL import Image
 
@@ -110,7 +110,7 @@ with st.sidebar:
     else:
         section = st.selectbox(
             "Intelligence tools",
-            ["Evidence & observations", "API & integrations"],
+            ["Evidence & observations", "Cross-source data", "API & integrations"],
             label_visibility="collapsed",
         )
         page = section
@@ -493,6 +493,133 @@ elif page == "Evidence & observations":
         st.info("No evidence records yet.")
     st.caption("An observation is not automatically a verified operational fact. Every assessment should retain its source, timestamp, uncertainty and review status.")
 
+
+elif page == "Cross-source data":
+    import redeye_data as cross_data
+
+    st.subheader("Cross-source data intelligence")
+    st.write("Retrieve and retain real observations from weather, mapped infrastructure, economic datasets and live vessel reports. Every record is stored against the selected registered asset with source and timestamp provenance.")
+    if not assets:
+        st.info("Register an asset with coordinates before retrieving contextual data.")
+    else:
+        labels = [asset_label(item) for item in assets]
+        selected_label = st.selectbox("Monitored asset", labels, key="cross_data_asset")
+        selected_asset = next(item for item in assets if asset_label(item) == selected_label)
+        radius_km = st.slider("Nearby infrastructure search radius (km)", 0.5, 25.0, 5.0, 0.5)
+        weather_days = st.selectbox("Historical weather period", [7, 30, 90, 180], index=1)
+        st.markdown("### Public data — no provider key required")
+        c_weather, c_osm = st.columns(2)
+        with c_weather:
+            if st.button("Retrieve historical weather", type="primary", use_container_width=True):
+                try:
+                    from datetime import date as _date, timedelta as _timedelta
+                    end_day = _date.today() - _timedelta(days=5)
+                    start_day = end_day - _timedelta(days=weather_days - 1)
+                    with st.spinner("Retrieving Open-Meteo reanalysis…"):
+                        result = cross_data.fetch_historical_weather(
+                            selected_asset["latitude"], selected_asset["longitude"],
+                            start_day, end_day,
+                        )
+                    count = storage.save_external_observations(
+                        selected_asset["id"], result["source"], result["rows"]
+                    )
+                    st.success(f"Saved {count} weather observations.")
+                except Exception as exc:
+                    st.error(f"Weather retrieval failed: {type(exc).__name__}: {exc}")
+        with c_osm:
+            if st.button("Map nearby industrial & transport sites", use_container_width=True):
+                try:
+                    with st.spinner("Querying OpenStreetMap Overpass…"):
+                        result = cross_data.fetch_osm_context(
+                            selected_asset["latitude"], selected_asset["longitude"],
+                            radius_km * 1000,
+                        )
+                    st.session_state["osm_context_result"] = result
+                    st.success(f"Retrieved {len(result['features'])} mapped features.")
+                except Exception as exc:
+                    st.error(f"OpenStreetMap retrieval failed: {type(exc).__name__}: {exc}")
+        osm_result = st.session_state.get("osm_context_result")
+        if osm_result:
+            st.markdown("**Nearby mapped infrastructure**")
+            if osm_result["features"]:
+                osm_frame = pd.DataFrame([{
+                    "Name": item["name"], "Category": item["category"],
+                    "Latitude": item["latitude"], "Longitude": item["longitude"],
+                    "OpenStreetMap": item["source_url"],
+                } for item in osm_result["features"]])
+                st.dataframe(osm_frame, use_container_width=True, hide_index=True)
+            else:
+                st.info("No matching mapped features were returned for this radius.")
+            st.caption("OpenStreetMap coverage is community-mapped and incomplete; absence from the map is not evidence that a facility does not exist.")
+        st.divider()
+        st.markdown("### Credentialed data providers")
+        fred_keys = secrets_manager.get_secret_values("FRED_API_KEY")
+        eia_keys = secrets_manager.get_secret_values("EIA_API_KEY")
+        ais_keys = secrets_manager.get_secret_values("AISSTREAM_API_KEY")
+        st.caption(f"Detected credentials — FRED: {len(fred_keys)} · EIA: {len(eia_keys)} · AISstream: {len(ais_keys)}. Keys remain in the central vault.")
+        with st.expander("Federal Reserve economic series (FRED)", expanded=bool(fred_keys)):
+            fred_series = st.text_input("FRED series ID", value="DCOILWTICO", help="Default: daily Cushing, Oklahoma WTI spot price; FRED series are context, not local facility measurements.")
+            if st.button("Retrieve FRED series", disabled=not fred_keys):
+                try:
+                    from datetime import date as _date, timedelta as _timedelta
+                    result = cross_data.fetch_fred_observations(
+                        fred_keys[0], fred_series,
+                        _date.today() - _timedelta(days=365), _date.today(),
+                    )
+                    count = storage.save_external_observations(
+                        selected_asset["id"], result["source"], result["rows"]
+                    )
+                    st.success(f"Retrieved and stored {count} FRED observations for {fred_series.upper()}.")
+                except Exception as exc:
+                    st.error(f"FRED retrieval failed: {type(exc).__name__}: {exc}")
+        with st.expander("US Energy Information Administration", expanded=bool(eia_keys)):
+            eia_state = st.text_input("US state code (or US aggregate)", value="US", max_chars=2).upper()
+            eia_sector = st.selectbox("Electricity sector", ["IND", "COM", "RES", "ALL"], index=0)
+            if st.button("Retrieve EIA electricity data", disabled=not eia_keys):
+                try:
+                    result = cross_data.fetch_eia_electricity(eia_keys[0], eia_state, eia_sector)
+                    count = storage.save_external_observations(
+                        selected_asset["id"], result["source"], result["rows"]
+                    )
+                    st.success(f"Retrieved and stored {count} EIA observations.")
+                except Exception as exc:
+                    st.error(f"EIA retrieval failed: {type(exc).__name__}: {exc}")
+        with st.expander("AISstream live vessel snapshot", expanded=bool(ais_keys)):
+            st.caption("Captures a short live AIS sample around the asset. Requires an AISstream key and is not a historical or complete vessel archive.")
+            capture_seconds = st.slider("Capture duration (seconds)", 3, 30, 8)
+            if st.button("Capture nearby vessel reports", disabled=not ais_keys):
+                try:
+                    vessel_bbox = imagery.point_buffer_bbox(
+                        selected_asset["latitude"], selected_asset["longitude"], radius_km
+                    )
+                    with st.spinner("Connecting to AISstream live feed…"):
+                        result = cross_data.fetch_aisstream_snapshot(
+                            ais_keys[0], vessel_bbox, capture_seconds,
+                        )
+                    count = storage.save_external_observations(
+                        selected_asset["id"], result["source"], result["rows"]
+                    )
+                    st.success(f"Captured and stored {count} AIS position reports.")
+                    st.json(result["metadata"])
+                except Exception as exc:
+                    st.error(f"AISstream capture failed: {type(exc).__name__}: {exc}")
+        st.divider()
+        st.markdown("### Stored cross-source observations")
+        stored = storage.list_external_observations(selected_asset["id"], limit=1000)
+        if stored:
+            display = pd.DataFrame([{
+                "Source": row["source"], "Observed": row["observed_at"],
+                "Metric": row["metric"], "Value": row["value"], "Unit": row["unit"],
+                "Metadata": json.dumps(row["metadata"], ensure_ascii=False)[:300],
+            } for row in stored])
+            st.dataframe(display, use_container_width=True, hide_index=True)
+            st.download_button(
+                "Export cross-source observations CSV",
+                display.to_csv(index=False).encode("utf-8"),
+                "red-eye-cross-source-observations.csv", "text/csv",
+            )
+        else:
+            st.info("No cross-source observations saved for this asset yet.")
 
 elif page == "API & integrations":
     st.subheader("RED EYE · API command centre")
