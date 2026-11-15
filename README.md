@@ -16,7 +16,9 @@ RED EYE is a global intelligence platform in development for observing businesse
 - Scene metadata, thumbnails when provided, direct source asset links and side-by-side visual preview comparison.
 - Persisted satellite scene catalogue linked to each monitored asset.
 - Evidence log with source, date, finding, confidence and reference URL.
-- Cross-source ingestion for Open-Meteo historical weather, OpenStreetMap mapped infrastructure, FRED economic series, EIA electricity statistics and bounded live AISstream vessel snapshots when configured.
+- Cross-source ingestion for Open-Meteo and OpenWeather, OpenStreetMap, NASA Earthdata CMR, Planet catalogue, FRED, EIA, Alpha Vantage and bounded AISstream snapshots when configured.
+- One-click per-asset multi-source collection with provider-level failure isolation.
+- Evidence-first asset intelligence reports, data-quality checks, statistical anomaly screening and a persistent candidate-alert review centre.
 - CSV exports for assets, satellite scenes and evidence records.
 - Sector coverage across energy, retail, maritime, mining, agriculture, manufacturing, logistics and infrastructure.
 
