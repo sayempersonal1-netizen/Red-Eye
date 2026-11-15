@@ -75,7 +75,7 @@ The Cross-source data page can retrieve historical Open-Meteo reanalysis (no key
 - **Collection:** `sentinel-2-l2a`
 - **Search endpoint:** `POST /search`
 
-Earth Search is a public best-effort catalogue. Service availability, item coverage and asset links can change. Scene-level cloud cover is not a guarantee that the facility area is cloud-free. The catalogue search stores scene metadata and links. When Sentinel Hub credentials and account access are configured, the multispectral workflow retrieves two georeferenced six-band Sentinel-2 mosaics, masks SCL cloud/shadow/invalid classes, checks grid alignment, calculates NDVI/NDWI/NDBI change metrics and stores GeoTIFF plus JSON artifacts. The Process API returns a least-cloud mosaic over a requested date window; it does not expose the exact contributing acquisition timestamp in this implementation.
+Earth Search is a public best-effort catalogue. Service availability, item coverage and asset links can change. Scene-level cloud cover is not a guarantee that the facility area is cloud-free. The catalogue search stores scene metadata and links. RED EYE can also retrieve public Cloud-Optimized GeoTIFF (COG) band assets, reproject two dated scenes onto the same grid, apply available Sentinel-2 SCL or Landsat QA_PIXEL masks, calculate NDVI/NDWI/NDBI change metrics and persist source GeoTIFFs plus JSON reports without a commercial imagery API key. Sentinel Hub OAuth is an optional alternative for least-cloud mosaics. Process API mosaics represent a requested time window and do not expose the exact contributing acquisition timestamp in this implementation.
 
 ## Database and deployment notes
 
