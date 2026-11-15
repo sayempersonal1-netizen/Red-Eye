@@ -92,7 +92,8 @@ def collect_stac_pair(asset, previous_item, current_item, bbox, storage,
     return {"asset": asset["name"], "previous": previous["metadata"],
             "current": current["metadata"], "comparison": comparison,
             "raster_product_id": stored["id"], "saved_observations": saved,
-            "stored_result": report_ref}
+            "stored_result": report_ref, "previous_object": previous_ref,
+            "current_object": current_ref}
 
 
 def collect_raster_change(asset, secrets, storage, object_store=None,
