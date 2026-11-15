@@ -42,7 +42,7 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-No API key is required for the current public Sentinel-2 catalogue search.
+Public Sentinel-2 and Landsat catalogue search and COG-based raster analysis do not require Sentinel Hub credentials, subject to catalogue coverage and accessible source assets. Sentinel Hub credentials unlock the separate Process API mosaics.
 
 ## Persistent production deployment
 
