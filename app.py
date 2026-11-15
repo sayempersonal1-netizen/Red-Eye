@@ -207,7 +207,9 @@ elif page == "Asset registry":
                 st.success("Asset and linked records deleted.")
                 st.rerun()
     else:
-        st.info("No assets elif page == "Image comparison":
+        st.info("No assets registered yet.")
+
+elif page == "Image comparison":
     import redeye_compare as image_compare
 
     st.subheader("Automatic historical satellite comparison")
@@ -361,8 +363,6 @@ elif page == "Asset registry":
         "and suitable map-projection handling."
     )
 
- handling."
-    )
 
 elif page == "Satellite intelligence":
     st.subheader("Satellite imagery discovery")
