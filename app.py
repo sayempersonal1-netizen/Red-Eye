@@ -555,6 +555,40 @@ elif page == "API & integrations":
     st.markdown("[Sentinel Hub authentication documentation](https://docs.sentinel-hub.com/api/latest/api/overview/authentication/)")
 
     st.divider()
+    st.markdown("### NASA API · EPIC global Earth observations")
+    nasa_keys = secrets_manager.get_secret_values("NASA_API_KEY")
+    if not nasa_keys:
+        st.info("NASA_API_KEY is not configured. Add it in Streamlit Secrets to enable authenticated NASA EPIC requests.")
+    else:
+        import redeye_nasa
+        nasa_key_results = []
+        for index, nasa_key in enumerate(nasa_keys):
+            try:
+                images = redeye_nasa.get_epic_images(nasa_key)
+                nasa_key_results.append((index + 1, True, images, "NASA EPIC returned metadata."))
+            except Exception as exc:
+                nasa_key_results.append((index + 1, False, [], f"{type(exc).__name__}: {exc}"))
+        valid = [entry for entry in nasa_key_results if entry[1]]
+        if valid:
+            st.success(f"NASA API connected: {len(valid)} of {len(nasa_keys)} key(s) successfully retrieved EPIC Earth-observation metadata.")
+            latest = valid[0][2]
+            if latest:
+                st.caption(f"Latest returned EPIC observation set: {len(latest)} image record(s).")
+                preview = [{"Image": item.get("image", ""), "Acquired": item.get("date", ""), "Caption": item.get("caption", ""), "Image URL": redeye_nasa.image_url(item)} for item in latest[:8]]
+                st.dataframe(pd.DataFrame(preview), use_container_width=True, hide_index=True)
+                for item in latest[:2]:
+                    url = redeye_nasa.image_url(item)
+                    if url:
+                        st.image(url, caption=f"NASA EPIC · {item.get('date', '')}", use_container_width=True)
+        else:
+            st.error("NASA_API_KEY was detected, but NASA EPIC requests failed.")
+        with st.expander("NASA API diagnostics"):
+            for index, ok, _, message in nasa_key_results:
+                st.write(f"Key {index}: {'Connected' if ok else message}")
+    st.caption("NASA EPIC observes the full Earth disk from DSCOVR. This provides global planetary context, not imagery detailed enough to inspect individual facilities. NASA's former Earth Imagery API is archived; facility-scale imagery remains served through Sentinel-2/Landsat and other suitable providers.")
+    st.markdown("[NASA API documentation](https://api.nasa.gov/)")
+
+    st.divider()
     st.markdown("### OPIE Earth data connector")
     opie_keys = secrets_manager.get_secret_values("OPIE_API_KEY")
     if not opie_keys:
