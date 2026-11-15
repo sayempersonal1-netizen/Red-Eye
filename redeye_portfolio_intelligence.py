@@ -35,7 +35,11 @@ def build_portfolio_brief(assets, external_by_asset, scenes_by_asset,
         report = redeye_intelligence.build_asset_report(asset, external, scenes, notes, now=now)
         anomalies = report["anomalies"]
         for anomaly in anomalies:
-            key = (str(anomaly.get("metric") or "unknown"), str(anomaly.get("unit") or ""))
+            # Keep provider/source in the key: same-named metrics from different
+            # providers may represent different populations or methodologies.
+            key = (str(anomaly.get("source") or "Unknown"),
+                   str(anomaly.get("metric") or "unknown"),
+                   str(anomaly.get("unit") or ""))
             anomaly_clusters[key].add(aid)
         latest_candidates = [
             _parse(x.get("observed_at")) for x in external + notes
@@ -53,7 +57,9 @@ def build_portfolio_brief(assets, external_by_asset, scenes_by_asset,
             "asset_id": aid, "asset": asset.get("name"), "sector": asset.get("sector"),
             "asset_type": asset.get("asset_type"), "location": asset.get("location"),
             "external_records": len(external), "satellite_scenes": len(scenes),
-            "analyst_evidence": len(notes), "source_count": report["counts"]["sources"],
+            "analyst_evidence": len(notes),
+            "evidence_records": len(external) + len(scenes) + len(notes),
+            "source_count": report["counts"]["sources"],
             "open_alerts": len(open_alerts), "anomalies": len(anomalies),
             "data_quality_percent": report["quality"]["quality_percent"],
             "latest_evidence_utc": latest.isoformat() if latest else None,
@@ -69,11 +75,11 @@ def build_portfolio_brief(assets, external_by_asset, scenes_by_asset,
                              x["anomalies"], x["evidence_records"] if "evidence_records" in x else 0),
               reverse=True)
     clusters = [
-        {"metric": metric, "unit": unit, "asset_count": len(ids),
-         "asset_ids": sorted(ids)}
-        for (metric, unit), ids in anomaly_clusters.items() if len(ids) > 1
+        {"source": source, "metric": metric, "unit": unit,
+         "asset_count": len(ids), "asset_ids": sorted(ids)}
+        for (source, metric, unit), ids in anomaly_clusters.items() if len(ids) > 1
     ]
-    clusters.sort(key=lambda x: (x["asset_count"], x["metric"]), reverse=True)
+    clusters.sort(key=lambda x: (x["asset_count"], x["source"], x["metric"]), reverse=True)
     sector_summary = [
         {"sector": sector, "assets": values["assets"], "evidence_records": values["records"]}
         for sector, values in sorted(sector_counts.items())
