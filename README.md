@@ -195,3 +195,15 @@ Under Monitor → Asset intelligence, each registered location has a consolidate
 - Downloadable JSON and Markdown evidence dossiers.
 
 The profile's evidence-coverage percentage is only a count of evidence streams containing records. It is not an operational activity score, confidence score or quality assessment. Satellite scene metadata is not proof of facility activity, spectral changes require contextual interpretation, and statistical alerts are candidates for analyst review.
+
+## Asset-independent global discovery
+
+RED EYE now has a separate global discovery catalogue that does not depend on the manually curated asset directory. Open **Intelligence → Global discovery** to view discovered places, live vessel observations and global market series. The normal Overview also triggers any due global collection cycle automatically when opened.
+
+- **OpenStreetMap Overpass:** incrementally scans a deterministic global grid of bounded 10-degree tiles for mapped industrial, commercial, port, airport, rail, power and logistics features. Results are stored as source-attributed discovery candidates, not silently promoted to verified assets.
+- **AISstream:** rotates short live samples across major shipping corridors and stores vessel identities and reported positions independently of asset records. It is a sampled corridor feed, not a complete worldwide archive.
+- **FRED:** retrieves a selected macroeconomic and FX series set (oil, major exchange rates, industrial production, retail sales, CPI, unemployment and Treasury yields) into the global time series store.
+- **Alpha Vantage:** rotates through commodity series (WTI, Brent, natural gas, copper, aluminium, wheat, corn, cotton, sugar and coffee), requesting four monthly series per daily cycle to respect provider quotas.
+
+Global discoveries and observations have their own persistent tables and do not require manual asset registration. The separate worker schedules global collection using REDEYE_GLOBAL_DISCOVERY_INTERVAL_MINUTES (default 60). On Streamlit Community Cloud, where the separate worker is not running, opening the Overview or Global discovery workspace can initiate a due on-demand cycle; collection is not continuous while the app is closed. For always-on operation, deploy the worker with the same persistent database and provider credentials as the app.
+
