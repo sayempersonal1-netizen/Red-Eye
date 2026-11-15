@@ -33,7 +33,7 @@ def _tables(connection):
 def _migrate_raster_metadata(row, asset_id, object_store):
     metadata = json.loads(row.get("metadata_json") or "{}")
     if object_store and object_store.bucket:
-        for key in ("stored_result", "current_object", "reference_object", "previous_object"):
+        for key in ("stored_result", "current_object", "reference_object", "previous_object", "change_object"):
             ref = metadata.get(key)
             if not ref or ref.get("backend") != "local":
                 continue
@@ -44,10 +44,15 @@ def _migrate_raster_metadata(row, asset_id, object_store):
             metadata[key] = object_store.put_bytes(
                 source_path.read_bytes(), target_key,
                 "application/json" if source_path.suffix == ".json" else "image/tiff")
-        report_ref = metadata.get("stored_result") or {}
-        if report_ref.get("backend") == "s3":
-            row["backend"] = "s3"
-            row["object_key"] = report_ref.get("key", row.get("object_key", ""))
+        report_path = Path(row.get("object_key", ""))
+        if row.get("backend") == "local" and report_path.is_file():
+            report_ref = object_store.put_bytes(
+                report_path.read_bytes(),
+                f"migrated/{asset_id}/{report_path.name}",
+                "application/json" if report_path.suffix == ".json" else "application/octet-stream",
+            )
+            row["backend"] = report_ref["backend"]
+            row["object_key"] = report_ref.get("key") or report_ref.get("path")
     row["metadata_json"] = json.dumps(metadata, sort_keys=True, default=str)
     return row
 
