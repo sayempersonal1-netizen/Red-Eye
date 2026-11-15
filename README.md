@@ -47,6 +47,14 @@ streamlit run app.py
 
 Public Sentinel-2 and Landsat catalogue search and COG-based raster analysis do not require Sentinel Hub credentials, subject to catalogue coverage and accessible source assets. Sentinel Hub credentials unlock the separate Process API mosaics.
 
+## Autonomous monitoring status
+
+The scheduled collection and raster worker is a separate long-running process. It writes a heartbeat and the timestamps of completed collection/raster cycles to the shared database; the dashboard reads this record and reports the worker as online, stale or not detected. This prevents the UI from presenting scheduled monitoring as active merely because worker code exists.
+
+**Important deployment distinction:** the Streamlit Community Cloud app does not start the Docker Compose worker. The worker is active only when the separate `worker` service is deployed and running with the same persistent database, object store and provider credentials as the web app. The Streamlit app can still be used for viewing stored intelligence, but its on-demand collection button is not a substitute for continuous background monitoring. Do not treat the platform as fully autonomous until the dashboard confirms a recent worker heartbeat and completed cycles.
+
+The product direction is automation-first: curated starter targets are seeded automatically, collection and screening run in the background, and the user-facing home screen prioritizes discoveries, evidence, cross-sector changes and review priorities. Asset registration is an administrative capability—not the normal operating workflow.
+
 ## Persistent production deployment
 
 The Docker Compose stack runs four services:
