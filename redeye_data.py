@@ -241,3 +241,78 @@ def fetch_aisstream_snapshot(api_key, bbox, capture_seconds=8, max_messages=300)
     return {"source": "AISstream", "rows": messages,
             "metadata": {"capture_seconds": capture_seconds, "message_count": len(messages),
                          "bbox": bbox, "coverage_note": "Bounded live sample; not a complete vessel history."}}
+
+
+def search_planet_scenes(api_key, bbox, start_date, end_date, max_cloud=40, limit=50):
+    """Search Planet's imagery catalogue using its documented quick-search API.
+
+    This searches metadata only. Download/ordering permissions and commercial
+    entitlements remain controlled by the Planet account.
+    """
+    if not api_key:
+        raise ValueError("PLANET_API_KEY is not configured.")
+    if len(bbox) != 4:
+        raise ValueError("bbox must be [west, south, east, north].")
+    west, south, east, north = [float(value) for value in bbox]
+    geometry = {
+        "type": "Polygon",
+        "coordinates": [[
+            [west, south], [east, south], [east, north],
+            [west, north], [west, south],
+        ]],
+    }
+    payload = {
+        "item_types": ["PSScene"],
+        "geometry": geometry,
+        "filter": {
+            "type": "AndFilter",
+            "config": [
+                {"type": "DateRangeFilter", "field_name": "acquired",
+                 "config": {"gte": f"{start_date}T00:00:00Z", "lte": f"{end_date}T23:59:59Z"}},
+                {"type": "RangeFilter", "field_name": "cloud_cover",
+                 "config": {"lte": float(max_cloud) / 100.0}},
+            ],
+        },
+    }
+    response = requests.post(
+        "https://api.planet.com/data/v1/quick-search",
+        params={"_page_size": min(max(int(limit), 1), 100), "_sort": "acquired desc"},
+        json=payload, auth=(str(api_key).strip(), ""),
+        headers={**HEADERS, "Content-Type": "application/json"}, timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    body = response.json()
+    items = body.get("features") or body.get("items") or []
+    return {"source": "Planet Data API", "items": items,
+            "metadata": {"item_type": "PSScene", "bbox": bbox,
+                         "start_date": str(start_date), "end_date": str(end_date),
+                         "max_cloud_cover_percent": max_cloud,
+                         "returned": len(items), "next": (body.get("_links") or {}).get("_next")}}
+
+
+def search_nasa_cmr_granules(earthdata_token, bbox, start_date, end_date,
+                             short_name="HLSL30", limit=100):
+    """Search NASA CMR granule metadata using an Earthdata bearer token."""
+    if not earthdata_token:
+        raise ValueError("NASA_EARTHDATA_TOKEN is not configured.")
+    if len(bbox) != 4:
+        raise ValueError("bbox must be [west, south, east, north].")
+    response = requests.get(
+        "https://cmr.earthdata.nasa.gov/search/granules.json",
+        params={
+            "short_name": str(short_name).strip(),
+            "bounding_box": ",".join(str(float(value)) for value in bbox),
+            "temporal": f"{start_date}T00:00:00Z,{end_date}T23:59:59Z",
+            "page_size": min(max(int(limit), 1), 2000),
+            "sort_key": "-start_date",
+        },
+        headers={**HEADERS, "Authorization": f"Bearer {str(earthdata_token).strip()}"},
+        timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    entries = (payload.get("feed") or {}).get("entry") or []
+    return {"source": "NASA Earthdata CMR", "items": entries,
+            "metadata": {"short_name": short_name, "bbox": bbox,
+                         "start_date": str(start_date), "end_date": str(end_date),
+                         "returned": len(entries)}}
