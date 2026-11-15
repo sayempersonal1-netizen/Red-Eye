@@ -7,6 +7,8 @@ Global commercial, industrial, economic, environmental and logistical intelligen
 - Streamlit interface and global asset map.
 - SQLite asset registry, evidence records and satellite scene catalogue.
 - Element 84 Earth Search STAC API discovery for Sentinel-2 L2A by asset point buffer, date range and cloud-cover threshold.
+- Optional Sentinel Hub OAuth/Process API connector for retrieving RGB Sentinel-2 L2A mosaics around requested observation dates.
+- Automatic two-date image retrieval and deterministic pixel comparison for registered assets when Sentinel Hub credentials are configured.
 - Source-linked scene metadata and CSV exports.
 
 ## Core entities
@@ -58,3 +60,8 @@ Global commercial, industrial, economic, environmental and logistical intelligen
 ## Integration credentials
 
 Optional provider credentials are read centrally through `redeye_secrets.py` from Streamlit Secrets or local environment variables. The UI displays presence/counts only. One provider may have multiple values represented as a TOML list. Credentials are grouped by Earth observation, geospatial, maritime/logistics, weather/environment, economic/commodity data and AI. The legacy NASA FIRMS `MAP_KEY` is recognized but does not enable a fire-monitoring workflow.
+
+
+## Sentinel Hub processing adapter
+
+`redeye_sentinelhub.py` exchanges configured OAuth client credentials for a short-lived bearer token and requests Sentinel-2 L2A RGB mosaics through the Process API. The image comparison UI can retrieve older and newer date-window mosaics for a registered asset and run the deterministic pixel comparison engine. Requested date windows and retrieval settings are retained as provenance in the session result. This is an initial automatic retrieval path; cloud-pixel masking, rigorous geospatial co-registration, persistent analysis records and scheduled background execution remain subsequent engineering tasks.
