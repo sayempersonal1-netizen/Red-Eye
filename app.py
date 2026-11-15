@@ -621,6 +621,33 @@ elif page == "Satellite intelligence":
                                     f"redeye-{selected_asset['id']}-{key}.tif", "image/tiff")
                 except Exception as exc:
                     st.warning(f"Stored artifact retrieval unavailable: {type(exc).__name__}: {exc}")
+                chosen_product = st.selectbox(
+                    "Retrieve stored raster artifacts", raster_history,
+                    format_func=lambda item: f"{item['observed_at']} vs {item['reference_at']} · {item['id'][:8]}",
+                    key="raster_artifact_choice",
+                )
+                try:
+                    from redeye_object_store import ObjectStore
+                    artifact_store = ObjectStore()
+                    artifact_metadata = chosen_product["metadata"]
+                    report_ref = artifact_metadata.get("stored_result")
+                    if report_ref:
+                        report_bytes = artifact_store.get_bytes(report_ref)
+                        st.download_button("Download multispectral change report (JSON)", report_bytes,
+                            f"redeye-{selected_asset['id']}-{chosen_product['observed_at']}.json",
+                            "application/json")
+                    col_current, col_reference = st.columns(2)
+                    for column, label, key in [
+                        (col_current, "Download current multispectral GeoTIFF", "current_object"),
+                        (col_reference, "Download reference multispectral GeoTIFF", "reference_object"),
+                    ]:
+                        ref = artifact_metadata.get(key)
+                        if ref:
+                            with column:
+                                st.download_button(label, artifact_store.get_bytes(ref),
+                                    f"redeye-{selected_asset['id']}-{key}.tif", "image/tiff")
+                except Exception as exc:
+                    st.warning(f"Stored artifact retrieval unavailable: {type(exc).__name__}: {exc}")
     
         st.divider()
     st.markdown("**Historical scene archive**")
