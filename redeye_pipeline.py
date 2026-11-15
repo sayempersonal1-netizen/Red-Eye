@@ -4,6 +4,7 @@ Each connector is isolated: one provider failure does not stop other sources.
 All successful records are persisted with their original source and timestamps.
 """
 from datetime import date, timedelta
+from urllib.parse import quote, quote_plus
 
 
 def _try_keys(keys, operation):
@@ -16,11 +17,48 @@ def _try_keys(keys, operation):
     raise RuntimeError("; ".join(errors) if errors else "No credential configured")
 
 
+def _safe_error(exc, secrets):
+    """Format provider diagnostics without ever echoing configured credentials."""
+    message = f"{type(exc).__name__}: {exc}"
+    for name in getattr(secrets, "SUPPORTED_KEYS", {}):
+        try:
+            values = secrets.get_secret_values(name)
+        except Exception:
+            values = []
+        for value in values or []:
+            secret = str(value).strip()
+            if not secret:
+                continue
+            for variant in (secret, quote(secret, safe=""), quote_plus(secret)):
+                message = message.replace(variant, "[REDACTED]")
+    return message
+
+
+def _market_context_for_asset(asset):
+    """Choose relevant economic benchmarks by sector, avoiding unrelated calls."""
+    sector = str(asset.get("sector", "")).strip().lower()
+    asset_type = str(asset.get("asset_type", "")).strip().lower()
+    if any(term in sector for term in ("oil", "energy")) or any(
+        term in asset_type for term in ("refinery", "fuel", "oil", "lng", "power")
+    ):
+        return {"fred": True, "eia": True, "alpha": "WTI"}
+    if any(term in sector for term in ("mining", "raw material")):
+        return {"fred": False, "eia": False, "alpha": "COPPER"}
+    if any(term in sector for term in ("agriculture", "food")):
+        return {"fred": False, "eia": False, "alpha": "WHEAT"}
+    if any(term in sector for term in ("manufacturing", "industry")):
+        return {"fred": False, "eia": False, "alpha": "ALUMINUM"}
+    if any(term in sector for term in ("transportation", "logistics", "maritime", "shipping")):
+        return {"fred": True, "eia": True, "alpha": "WTI"}
+    return {"fred": False, "eia": False, "alpha": None}
+
+
 def collect_asset(asset, storage, secrets, lookback_days=30, radius_km=5):
     import redeye_data as data
     import redeye_imagery as imagery
 
     today = date.today()
+    market_context = _market_context_for_asset(asset)
     start = today - timedelta(days=int(lookback_days))
     results = []
 
@@ -30,7 +68,7 @@ def collect_asset(asset, storage, secrets, lookback_days=30, radius_km=5):
             results.append({"provider": name, "status": "success", "details": details or ""})
         except Exception as exc:
             results.append({"provider": name, "status": "unavailable",
-                            "details": f"{type(exc).__name__}: {exc}"})
+                            "details": _safe_error(exc, secrets)})
 
     def save_result(result):
         saved = storage.save_external_observations(
@@ -91,33 +129,40 @@ def collect_asset(asset, storage, secrets, lookback_days=30, radius_km=5):
         record(f"{label} catalogue", search_stac)
 
     fred_keys = secrets.get_secret_values("FRED_API_KEY")
-    if fred_keys:
+    if fred_keys and market_context["fred"]:
         def fred():
             result, slot = _try_keys(fred_keys, lambda key: data.fetch_fred_observations(
                 key, "DCOILWTICO", start, today))
             return save_result(result) + f" (credential slot {slot})"
         record("FRED WTI economic context", fred)
-    else:
+    elif not fred_keys:
         results.append({"provider": "FRED", "status": "skipped", "details": "No API key configured"})
+    else:
+        results.append({"provider": "FRED", "status": "skipped", "details": "WTI benchmark is not relevant to this asset sector"})
 
     eia_keys = secrets.get_secret_values("EIA_API_KEY")
-    if eia_keys:
+    if eia_keys and market_context["eia"]:
         def eia():
             result, slot = _try_keys(eia_keys, lambda key: data.fetch_eia_series(key, "PET.RWTC.D"))
             return save_result(result) + f" (credential slot {slot})"
         record("EIA WTI energy benchmark", eia)
-    else:
+    elif not eia_keys:
         results.append({"provider": "EIA", "status": "skipped", "details": "No API key configured"})
+    else:
+        results.append({"provider": "EIA", "status": "skipped", "details": "Petroleum benchmarks are not relevant to this asset sector"})
 
     alpha_keys = secrets.get_secret_values("ALPHAVANTAGE_API_KEY")
-    if alpha_keys:
+    alpha_function = market_context["alpha"]
+    if alpha_keys and alpha_function:
         def alpha():
             result, slot = _try_keys(alpha_keys, lambda key: data.fetch_alpha_vantage_commodity(
-                key, "WTI", "monthly"))
-            return save_result(result) + f" (credential slot {slot})"
-        record("Alpha Vantage WTI commodity context", alpha)
-    else:
+                key, alpha_function, "monthly"))
+            return save_result(result) + f" · {alpha_function} benchmark (credential slot {slot})"
+        record(f"Alpha Vantage {alpha_function} commodity context", alpha)
+    elif not alpha_keys:
         results.append({"provider": "Alpha Vantage", "status": "skipped", "details": "No API key configured"})
+    else:
+        results.append({"provider": "Alpha Vantage", "status": "skipped", "details": "No selected commodity benchmark for this asset sector"})
 
     earthdata_tokens = secrets.get_secret_values("NASA_EARTHDATA_TOKEN")
     if earthdata_tokens:
