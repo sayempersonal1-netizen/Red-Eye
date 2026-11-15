@@ -785,7 +785,7 @@ elif page == "Global discovery":
 
 elif page == "Asset registry":
     st.title("Asset directory")
-    st.caption("The operational index behind RED EYE. Every record in this directory is plotted on the global globe and can be opened as an intelligence profile.")
+    st.caption("The operational index behind RED EYE. Manually added targets and automatically promoted named facility discoveries appear here together. Automatically discovered sites remain unverified candidates until reviewed.")
     assets = storage.list_assets()
     reg_metrics = st.columns(4)
     reg_metrics[0].metric("Assets on globe", f"{len(assets):,}")
