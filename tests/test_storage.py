@@ -77,3 +77,40 @@ class StorageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class AlertStorageTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = str(Path(self.temp.name) / "alerts.db")
+        self.patch = patch.object(storage, "DB_PATH", self.db_path)
+        self.patch.start()
+        storage.init_db()
+        self.asset_id = storage.add_asset({
+            "name": "Alert test site", "sector": "Manufacturing",
+            "asset_type": "Factory", "location": "Test",
+            "latitude": 1, "longitude": 2,
+        })
+
+    def tearDown(self):
+        self.patch.stop()
+        self.temp.cleanup()
+
+    def test_alerts_are_deduplicated_and_reviewable(self):
+        anomaly = {
+            "source": "test", "metric": "yard_count",
+            "latest_timestamp": "2026-11-01T00:00:00Z",
+            "latest_value": 100, "baseline_median": 10,
+            "robust_z_score": 6.0,
+        }
+        self.assertEqual(storage.save_anomaly_alerts(self.asset_id, [anomaly]), 1)
+        self.assertEqual(storage.save_anomaly_alerts(self.asset_id, [anomaly]), 0)
+        alerts = storage.list_alerts(self.asset_id, status="OPEN")
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["severity"], "HIGH")
+        self.assertTrue(storage.update_alert_status(alerts[0]["id"], "REVIEWED"))
+        self.assertEqual(storage.list_alerts(self.asset_id, status="OPEN"), [])
+        self.assertEqual(storage.list_alerts(self.asset_id, status="REVIEWED")[0]["metric"], "yard_count")
+
+    def test_rejects_invalid_alert_status(self):
+        with self.assertRaises(ValueError):
+            storage.update_alert_status("unknown", "INVALID")
