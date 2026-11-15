@@ -89,9 +89,11 @@ The repository includes a Docker Compose deployment with separate Streamlit and 
 
 1. Copy `.env.example` to `.env` and replace the local database and object-store passwords with strong URL-safe values.
 2. Add Sentinel Hub OAuth credentials (`SENTINEL_HUB_CLIENT_ID` and `SENTINEL_HUB_CLIENT_SECRET`) to enable automatic multispectral processing. Add other provider credentials only where the corresponding account access exists.
-3. Run `docker compose up --build -d`.
-4. Open the app at `http://localhost:8501`. MinIO administration is available at `http://localhost:9001`.
-5. Inspect the worker with `docker compose logs -f worker`.
+3. Start the data services first: `docker compose up -d postgres minio minio-init`.
+4. If migrating an existing local SQLite database, run `docker compose run --rm app python redeye_migrate.py` before starting the web app. The migration utility maps linked asset records and can copy local raster artifacts into the configured S3-compatible store.
+5. Start the app and worker: `docker compose up --build -d app worker`.
+6. Open the app at `http://localhost:8501`. MinIO administration is available at `http://localhost:9001`.
+7. Inspect the worker with `docker compose logs -f worker`.
 
 The worker performs scheduled provider collection and a separate daily Sentinel-2 multispectral comparison for each registered asset when Sentinel Hub credentials are configured. Tune the intervals, search radius, cloud threshold and output resolution with the `REDEYE_*` environment settings. Provider quotas, account entitlements, image availability and operating costs still apply.
 
