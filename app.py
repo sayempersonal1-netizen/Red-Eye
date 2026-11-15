@@ -602,6 +602,20 @@ elif page == "Cross-source data":
         with st.expander("US Energy Information Administration", expanded=bool(eia_keys)):
             eia_state = st.text_input("US state code (or US aggregate)", value="US", max_chars=2).upper()
             eia_sector = st.selectbox("Electricity sector", ["IND", "COM", "RES", "ALL"], index=0)
+            eia_oil_series = st.selectbox(
+                "Petroleum benchmark series",
+                ["PET.RWTC.D", "PET.RBRTE.D"],
+                format_func=lambda value: "WTI Cushing spot price" if value == "PET.RWTC.D" else "Brent Europe spot price",
+            )
+            if st.button("Retrieve EIA petroleum benchmark", disabled=not eia_keys):
+                try:
+                    result = cross_data.fetch_eia_series(eia_keys[0], eia_oil_series)
+                    count = storage.save_external_observations(
+                        selected_asset["id"], result["source"], result["rows"]
+                    )
+                    st.success(f"Retrieved and stored {count} EIA petroleum price observations.")
+                except Exception as exc:
+                    st.error(f"EIA petroleum retrieval failed: {type(exc).__name__}: {exc}")
             if st.button("Retrieve EIA electricity data", disabled=not eia_keys):
                 try:
                     result = cross_data.fetch_eia_electricity(eia_keys[0], eia_state, eia_sector)
