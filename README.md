@@ -20,6 +20,8 @@ RED EYE is a global intelligence platform in development for observing businesse
 - Cross-source ingestion for Open-Meteo and OpenWeather, OpenStreetMap, NASA Earthdata CMR, Planet catalogue, FRED, EIA, Alpha Vantage and bounded AISstream snapshots when configured.
 - One-click per-asset multi-source collection with provider-level failure isolation.
 - Evidence-first asset intelligence reports, data-quality checks, statistical anomaly screening and a persistent candidate-alert review centre.
+- Portfolio intelligence workspace with an explainable analyst review queue, cross-asset repeated-deviation screening, sector evidence coverage and exportable portfolio brief.
+- Oil market intelligence workspace with WTI/Brent historical series, benchmark momentum, Brent–WTI spread and explicit separation of price trends from physical supply/demand assessment.
 - Automatic public STAC COG raster ingestion for Sentinel-2 and Landsat, common-grid reprojection, SCL/QA_PIXEL masking, reflectance scale handling and two-date NDVI/NDWI/NDBI change analysis.
 - Scheduled background asset and raster monitoring through a separate APScheduler worker; public Sentinel-2 raster comparison works without Sentinel Hub credentials.
 - CSV exports for assets, satellite scenes and evidence records.
