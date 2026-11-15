@@ -72,8 +72,10 @@ Satellite imagery is intermittent, not continuous. Cloud, revisit intervals, spa
 
 ## API credentials and integrations
 
-The app includes an **API & integrations** page showing which optional credentials are configured without revealing their values. On Streamlit Community Cloud, save credentials in the app's **Settings → Secrets** area. The app reads configured values through `redeye_secrets.py` at runtime; environment variables are supported for local development.
+The **API & integrations** page is the permanent credential reference for RED EYE. Configure values in Streamlit Community Cloud under **Manage app → Settings → Secrets**. The application reads them at runtime through `redeye_secrets.py`; it never displays the secret values.
 
-Use the key names shown in `.streamlit/secrets.toml.example`. The example file contains placeholders only. A real `.streamlit/secrets.toml` is ignored by Git and must never be committed. The current public Earth Search Sentinel-2 / Landsat catalogue does not require a key. Adding a credential does not activate an integration until its provider connector is implemented.
+The vault groups optional credentials by the RED EYE data domains: Earth observation, geospatial mapping, maritime/logistics, weather/environment, economic/commodity data and AI. A provider can accept a single credential or multiple credentials as a TOML list. See `.streamlit/secrets.toml.example` for the complete placeholder catalogue.
 
-These credentials are available to the deployed RED EYE application code; they are not exposed to the ChatGPT assistant itself.
+The existing NASA FIRMS `MAP_KEY` name is recognized for compatibility. Its presence does not activate fire monitoring; fire/thermal detection remains outside RED EYE's current product scope. The public Earth Search Sentinel-2/Landsat catalogue requires no API key. Credentials only become operational when the corresponding connector is implemented.
+
+Never commit a real `secrets.toml`, add credentials to source code, or share them in chat. Credentials configured in Streamlit are available to the deployed RED EYE application, not directly to ChatGPT.
