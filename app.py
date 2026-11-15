@@ -554,7 +554,49 @@ elif page == "Satellite intelligence":
         hub_ids = secrets_manager.get_secret_values("SENTINEL_HUB_CLIENT_ID")
         hub_secrets = secrets_manager.get_secret_values("SENTINEL_HUB_CLIENT_SECRET")
         if not hub_ids or not hub_secrets:
-            st.info("Configure SENTINEL_HUB_CLIENT_ID and SENTINEL_HUB_CLIENT_SECRET in Streamlit Secrets to enable automatic multispectral acquisition.")
+            st.info("Sentinel Hub is optional. RED EYE can retrieve public Sentinel-2 Cloud-Optimized GeoTIFF bands directly from Earth Search without an API key.")
+            if st.button("Automatically compare latest public satellite scenes", type="primary", use_container_width=True):
+                try:
+                    import redeye_raster_pipeline
+                    from redeye_object_store import ObjectStore
+                    with st.spinner("Searching public satellite archive, downloading COG bands, masking QA pixels and comparing the latest two dates…"):
+                        public_search = imagery.search_catalogue(
+                            selected_asset["latitude"], selected_asset["longitude"],
+                            raster_radius, date.today() - timedelta(days=365), date.today(),
+                            collection="sentinel-2-l2a", max_cloud=max_cloud, limit=100,
+                        )
+                        public_items = sorted(public_search["items"],
+                            key=lambda item: (item.get("properties") or {}).get("datetime") or "")
+                        storage.save_scenes(selected_asset["id"], public_items)
+                        if len(public_items) < 2:
+                            raise RuntimeError("Fewer than two public Sentinel-2 scenes were found for this area.")
+                        latest_item = public_items[-1]
+                        latest_day = date.fromisoformat((latest_item.get("properties") or {})["datetime"][:10])
+                        target_day = latest_day - timedelta(days=30)
+                        older_items = []
+                        for item in public_items[:-1]:
+                            stamp = (item.get("properties") or {}).get("datetime")
+                            if stamp:
+                                item_day = date.fromisoformat(stamp[:10])
+                                if (latest_day - item_day).days >= 7:
+                                    older_items.append((item, item_day))
+                        if not older_items:
+                            raise RuntimeError("No sufficiently separated reference scene was found.")
+                        reference_item, reference_day = min(
+                            older_items, key=lambda pair: abs((pair[1] - target_day).days))
+                        bbox = imagery.point_buffer_bbox(
+                            selected_asset["latitude"], selected_asset["longitude"], raster_radius)
+                        public_result = redeye_raster_pipeline.collect_stac_pair(
+                            selected_asset, reference_item, latest_item, bbox, storage,
+                            object_store=ObjectStore(), width=512, height=512,
+                            threshold=0.15,
+                        )
+                        public_result["reference_date"] = reference_day.isoformat()
+                        public_result["current_date"] = latest_day.isoformat()
+                        st.session_state["last_raster_result"] = public_result
+                        st.success("Public satellite raster comparison completed and artifacts stored.")
+                except Exception as exc:
+                    st.error(f"Public satellite raster comparison failed: {type(exc).__name__}: {exc}")
         else:
             raster_col_a, raster_col_b, raster_col_c = st.columns(3)
             with raster_col_a:
