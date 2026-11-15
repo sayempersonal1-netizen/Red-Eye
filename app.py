@@ -14,6 +14,7 @@ import redeye_imagery as imagery
 import redeye_storage as storage
 import importlib
 from concurrent.futures import ThreadPoolExecutor
+from apscheduler.schedulers.background import BackgroundScheduler
 
 # Streamlit Cloud can hot-pull app.py while retaining an already-imported helper module.
 # Reload storage from the checked-out repository so newly added storage APIs are available.
@@ -38,37 +39,92 @@ def queue_global_collection(force=False):
         st.session_state["global_collection_future"] = future
     return future
 
+
+def _embedded_heartbeat():
+    """Heartbeat for the app-hosted scheduler; it is not a separate container."""
+    storage.update_worker_status("running", detail="Embedded Streamlit scheduler active; background jobs share the app database")
+
+
+def _embedded_global_collection():
+    import redeye_global as global_engine
+    result = global_engine.run_global_cycle()
+    storage.update_worker_status("running", detail="Embedded scheduler active · global discovery cycle complete")
+    return result
+
+
+def _embedded_asset_collection():
+    import redeye_worker
+    return redeye_worker.run_cycle(
+        lookback_days=int(__import__("os").getenv("REDEYE_MONITOR_LOOKBACK_DAYS", "30"))
+    )
+
+
+def _embedded_raster_collection():
+    import redeye_worker
+    return redeye_worker.run_raster_cycle()
+
+
+@st.cache_resource
+def start_embedded_scheduler():
+    """Start one in-process scheduler for Streamlit deployments without a worker service."""
+    import os
+    enabled = str(os.getenv("REDEYE_EMBEDDED_SCHEDULER", "true")).lower() not in {"0", "false", "no", "off"}
+    if not enabled:
+        return None
+    existing = storage.get_worker_status() or {}
+    detail = str(existing.get("detail") or "")
+    heartbeat_at = pd.to_datetime(existing.get("heartbeat_at"), utc=True, errors="coerce")
+    heartbeat_age = (pd.Timestamp.now(tz="UTC") - heartbeat_at).total_seconds() if not pd.isna(heartbeat_at) else None
+    # A healthy external worker owns collection; avoid running duplicate jobs.
+    if heartbeat_age is not None and heartbeat_age < 180 and "Embedded Streamlit scheduler" not in detail and "Embedded scheduler" not in detail:
+        return None
+    scheduler = BackgroundScheduler(timezone="UTC", daemon=True)
+    scheduler.add_job(_embedded_heartbeat, "interval", minutes=2, id="redeye_app_heartbeat", max_instances=1, coalesce=True)
+    scheduler.add_job(_embedded_global_collection, "interval", minutes=60, id="redeye_app_global_discovery", next_run_time=None, max_instances=1, coalesce=True)
+    scheduler.add_job(_embedded_asset_collection, "interval", hours=24, id="redeye_app_asset_collection", max_instances=1, coalesce=True)
+    scheduler.add_job(_embedded_raster_collection, "interval", hours=24, id="redeye_app_raster_collection", max_instances=1, coalesce=True)
+    scheduler.start()
+    storage.update_worker_status("running", detail="Embedded Streamlit scheduler active; scheduled global, asset and satellite jobs enabled")
+    # Trigger first global collection asynchronously; do not block page rendering.
+    scheduler.add_job(_embedded_global_collection, "date", run_date=pd.Timestamp.now(tz="UTC").to_pydatetime() + pd.Timedelta(seconds=8), id="redeye_app_global_initial")
+    return scheduler
+
 st.set_page_config(page_title="RED EYE | Global Intelligence", page_icon="🌐", layout="wide")
 storage.init_db()
 storage.seed_starter_assets()
+start_embedded_scheduler()
 
 st.markdown("""
 <style>
-:root {--re-ink:#080d17;--re-panel:#101a2b;--re-panel-2:#17243a;--re-line:#293a52;--re-muted:#9aabc0;--re-text:#edf3fb;--re-accent:#c6f36a;--re-cyan:#73dce4}
-.stApp {background:radial-gradient(ellipse at 78% -8%,rgba(76,117,166,.22),transparent 42%),radial-gradient(ellipse at 8% 30%,rgba(31,76,91,.12),transparent 34%),#080d17;color:var(--re-text)}
-.block-container {padding-top:1.8rem;padding-bottom:3.5rem;max-width:1840px}
-[data-testid="stHeader"] {background:rgba(7,17,29,.82)}
-[data-testid="stMetric"] {background:linear-gradient(145deg,rgba(23,36,58,.96),rgba(13,23,39,.96));border:1px solid var(--re-line);padding:20px 21px;border-radius:15px;box-shadow:0 12px 32px rgba(0,0,0,.18)}
-[data-testid="stMetricLabel"] {color:var(--re-muted);font-size:.72rem;letter-spacing:.11em;text-transform:uppercase}
-div[data-testid="stMetricValue"] {font-size:1.72rem;font-weight:680;color:#f3f7fa;letter-spacing:-.035em}
+:root {color-scheme:light;--re-ink:#f5f7fb;--re-panel:#ffffff;--re-panel-2:#f0f4f9;--re-line:#dbe3ee;--re-muted:#58677c;--re-text:#152238;--re-accent:#2457d6;--re-cyan:#087e9b}
+.stApp {background:#f5f7fb;color:var(--re-text)}
+.block-container {padding-top:1.5rem;padding-bottom:3rem;max-width:1840px}
+[data-testid="stHeader"] {background:rgba(255,255,255,.94)}
+[data-testid="stAppViewContainer"] {background:#f5f7fb}
+[data-testid="stMetric"] {background:#fff;border:1px solid var(--re-line);padding:18px 20px;border-radius:13px;box-shadow:0 4px 16px rgba(25,45,75,.055)}
+[data-testid="stMetricLabel"] {color:#58677c;font-size:.72rem;letter-spacing:.09em;text-transform:uppercase}
+div[data-testid="stMetricValue"] {font-size:1.72rem;font-weight:720;color:#14213a;letter-spacing:-.035em}
 div[data-testid="stMetricDelta"] {font-size:.78rem}
-section[data-testid="stSidebar"] {background:#081522;border-right:1px solid #1e3244}
-section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {color:#9bb0c2}
-section[data-testid="stSidebar"] [data-testid="stRadio"] label {padding:.32rem .2rem}
-h1,h2,h3 {letter-spacing:-.035em;color:#f0f5f8}
-h1 {font-size:2.35rem!important;font-weight:760!important;letter-spacing:-.055em!important}
-h2 {font-size:1.5rem!important;font-weight:700!important}
-h3 {font-size:1.08rem!important;font-weight:650!important}
-[data-testid="stDataFrame"] {border:1px solid var(--re-line);border-radius:10px;overflow:hidden}
-[data-testid="stPlotlyChart"],[data-testid="stVegaLiteChart"] {background:#0c1a28;border:1px solid var(--re-line);border-radius:11px;padding:8px}
-div.stButton > button[kind="primary"] {background:var(--re-accent);border:1px solid var(--re-accent);color:#14200b;font-weight:750;letter-spacing:.01em}
-div.stButton > button {border-radius:11px;min-height:2.8rem;border:1px solid #344761;background:linear-gradient(145deg,#17263b,#111d30);font-weight:620;transition:all .16s ease}
-div.stButton > button:hover {border-color:var(--re-cyan);color:#f4fbff;background:#1a2d45;transform:translateY(-1px)}
-div[data-testid="stAlert"] {border-radius:10px;border:1px solid var(--re-line)}
-div[data-testid="stExpander"] {border:1px solid var(--re-line);border-radius:13px;background:rgba(16,26,43,.72)}
-div[data-testid="stTabs"] button {font-weight:650}
-hr {border-color:#203448}
-small,.stCaption {color:var(--re-muted)}
+section[data-testid="stSidebar"] {background:#fff;border-right:1px solid #dbe3ee}
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {color:#46566d}
+section[data-testid="stSidebar"] [data-testid="stRadio"] label {padding:.34rem .2rem;color:#182840}
+h1,h2,h3 {letter-spacing:-.035em;color:#152238}
+h1 {font-size:2.3rem!important;font-weight:760!important;letter-spacing:-.055em!important}
+h2 {font-size:1.48rem!important;font-weight:700!important}
+h3 {font-size:1.06rem!important;font-weight:650!important}
+p,li,label,[data-testid="stMarkdownContainer"],[data-testid="stCaptionContainer"] {color:#26364d}
+[data-testid="stDataFrame"] {border:1px solid var(--re-line);border-radius:10px;overflow:hidden;background:#fff}
+[data-testid="stPlotlyChart"],[data-testid="stVegaLiteChart"] {background:#fff;border:1px solid var(--re-line);border-radius:11px;padding:8px}
+div.stButton > button[kind="primary"] {background:#2457d6;border:1px solid #2457d6;color:#fff;font-weight:750;letter-spacing:.01em}
+div.stButton > button {border-radius:10px;min-height:2.65rem;border:1px solid #cbd6e4;background:#fff;color:#1b2b44;font-weight:620;transition:all .16s ease}
+div.stButton > button:hover {border-color:#2457d6;color:#1748b2;background:#f2f6ff;transform:translateY(-1px)}
+div[data-testid="stAlert"] {border-radius:10px;border:1px solid var(--re-line);color:#24344c}
+div[data-testid="stExpander"] {border:1px solid var(--re-line);border-radius:12px;background:#fff}
+div[data-testid="stTabs"] button {font-weight:650;color:#26364d}
+hr {border-color:#dbe3ee}
+small,.stCaption {color:#58677c}
+input,textarea,[data-baseweb="select"] > div {background:#fff!important;color:#152238!important}
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {color:#26364d}
 </style>
 """, unsafe_allow_html=True)
 
@@ -228,20 +284,21 @@ if page == "Global overview":
                 st.session_state["requested_section"] = item[3]
                 st.rerun()
 
-    worker_status = storage.get_worker_status()
+    worker_status = storage.get_worker_status() or {}
     st.divider()
     st.subheader("Autonomous monitoring engine")
-    if worker_status and worker_status.get("heartbeat_at"):
-        heartbeat = pd.to_datetime(worker_status["heartbeat_at"], utc=True, errors="coerce")
-        age_hours = ((pd.Timestamp.now(tz="UTC") - heartbeat).total_seconds() / 3600) if not pd.isna(heartbeat) else None
-        if age_hours is not None and age_hours <= 36 and worker_status.get("status") == "running":
-            st.success(f"Background worker online · last heartbeat {heartbeat.strftime('%Y-%m-%d %H:%M UTC')}")
-        else:
-            st.warning(f"Background worker heartbeat is stale · last seen {worker_status.get('heartbeat_at')}. Scheduled collection is not currently confirmed active.")
-        st.caption(f"Last cross-source collection: {worker_status.get('last_collection_at') or 'Not recorded'} · Last satellite raster cycle: {worker_status.get('last_raster_at') or 'Not recorded'}")
+    heartbeat = pd.to_datetime(worker_status.get("heartbeat_at"), utc=True, errors="coerce")
+    age_minutes = ((pd.Timestamp.now(tz="UTC") - heartbeat).total_seconds() / 60) if not pd.isna(heartbeat) else None
+    detail = str(worker_status.get("detail") or "")
+    is_embedded = "Embedded" in detail
+    if age_minutes is not None and age_minutes <= 10 and worker_status.get("status") == "running":
+        st.success(("In-app scheduler active" if is_embedded else "Background worker online") + f" · heartbeat {heartbeat.strftime('%Y-%m-%d %H:%M UTC')}")
+        if is_embedded:
+            st.caption("Scheduled jobs run in the Streamlit app process and use the app's configured database and API credentials. They run while this app process is awake; this is not a guaranteed always-on external worker.")
     else:
-        st.error("Background worker not detected. The web dashboard is running, but scheduled collection is not active in this deployment.")
-        st.caption("The repository includes a separate scheduled worker. It must run continuously alongside the app with shared persistent database and secrets; opening this dashboard or pressing a button is not autonomous monitoring.")
+        st.warning(f"No fresh scheduler heartbeat detected · last seen {worker_status.get('heartbeat_at') or 'never'}.")
+        st.caption("The app-hosted scheduler starts automatically when the app process starts. For guaranteed 24/7 collection, deploy the separate worker with persistent shared storage.")
+    st.caption(f"Last cross-source collection: {worker_status.get('last_collection_at') or 'Not recorded'} · Last satellite raster cycle: {worker_status.get('last_raster_at') or 'Not recorded'}")
 
     st.divider()
     st.subheader("On-demand collection")
