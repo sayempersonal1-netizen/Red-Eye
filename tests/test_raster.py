@@ -1,7 +1,9 @@
 import unittest
 import numpy as np
 
-from redeye_raster import analyze_arrays
+from affine import Affine
+from rasterio.io import MemoryFile
+from redeye_raster import analyze_arrays, change_geotiff_bytes
 
 
 def scene(red, green, blue, nir, swir, valid=None):
@@ -39,6 +41,26 @@ class RasterMathTests(unittest.TestCase):
         new = scene([[0.2, 0.2]], [[0.2, 0.2]], [[0.1, 0.1]], [[0.8, 0.8]], [[0.7, 0.7]])
         with self.assertRaises(ValueError):
             analyze_arrays(old, new)
+
+
+    def test_change_geotiff_contains_three_index_bands(self):
+        values = np.array([[0.2, 0.3], [0.4, 0.5]], dtype=np.float32)
+        old = scene(values, values, values, values + 0.3, values + 0.2)
+        new = scene(values, values, values, values + 0.4, values + 0.3)
+        for item, scene_id in ((old, "old"), (new, "new")):
+            item.update({
+                "valid_mask": item["valid"], "scl": np.full(values.shape, 4, dtype=np.float32),
+                "transform": tuple(Affine(10, 0, 500000, 0, -10, 1000000)),
+                "crs": "EPSG:32631",
+                "metadata": {"scene_id": scene_id, "collection": "sentinel-2-l2a"},
+            })
+        product = change_geotiff_bytes(old, new)
+        with MemoryFile(product) as memory:
+            with memory.open() as dataset:
+                self.assertEqual(dataset.count, 3)
+                self.assertEqual(dataset.descriptions[0], "NDVI change (current minus reference)")
+                self.assertEqual(dataset.crs.to_string(), "EPSG:32631")
+                self.assertEqual(dataset.read(1).shape, (2, 2))
 
     def test_no_common_valid_pixels_fails(self):
         old = scene([[0.2]], [[0.2]], [[0.1]], [[0.8]], [[0.7]], np.array([[False]]))
