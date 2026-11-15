@@ -83,7 +83,7 @@ def fetch_multispectral(token, bbox, observation_date, window_days=3,
             "search_end": end.isoformat(), "max_cloud_cover": int(max_cloud),
             "width": int(width), "height": int(height),
             "valid_pixel_count": int(valid.sum()), "masked_pixel_count": int(valid.size-valid.sum()),
-            "valid_pixel_fraction": float(valid.mean()) if valid.size else 0.0,
+            "valid_pixel_fraction": valid_fraction,
             "acquisition_timestamp": None,
             "acquisition_note": "Least-cloud mosaic within requested date window; exact source acquisition is not exposed by this Process API response."},
     }
@@ -148,6 +148,10 @@ def fetch_stac_scene(item, bbox, width=1024, height=1024):
 
     qa_aliases = ("qa_pixel", "scl", "SCL", "QA_PIXEL")
     qa_href, qa_key = _stac_asset_href(item, qa_aliases, required=False)
+    if not qa_href:
+        raise ValueError(
+            "STAC scene has no SCL/QA_PIXEL asset; refusing an unmasked comparison."
+        )
     valid = np.ones((grid["height"], grid["width"]), dtype=bool)
     for band in bands.values():
         valid &= np.isfinite(band)
@@ -178,6 +182,11 @@ def fetch_stac_scene(item, bbox, width=1024, height=1024):
             valid &= np.isin(qa.astype(np.uint8), [4, 5, 6])
     scl = qa if qa_href else np.zeros((grid["height"], grid["width"]), dtype=np.float32)
     valid &= np.isfinite(bands["red"]) & (bands["red"] >= 0)
+    valid_fraction = float(valid.mean()) if valid.size else 0.0
+    if valid_fraction < 0.05:
+        raise ValueError(
+            f"Only {valid_fraction:.1%} valid pixels remain after QA masking; refusing low-quality comparison."
+        )
     props = item.get("properties") or {}
     return {
         "bands": bands, "scl": scl, "valid_mask": valid,
