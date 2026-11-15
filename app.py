@@ -318,6 +318,96 @@ elif page == "Image comparison":
             "The public Earth Search catalogue remains available without these credentials."
         )
 
+    with st.expander("Public satellite raster analysis · no API key required", expanded=True):
+        st.caption("Search public Sentinel-2 or Landsat scenes, download raster bands automatically, align both dates, apply quality masks and calculate NDVI, NDWI and NDBI changes.")
+        if assets:
+            raster_asset_label = st.selectbox("Raster analysis asset", [asset_label(item) for item in assets], key="stac_raster_asset")
+            raster_asset = next(item for item in assets if asset_label(item) == raster_asset_label)
+            c1, c2, c3 = st.columns(3)
+            with c1:
+                collection_label = st.selectbox("Satellite collection", list(imagery.COLLECTIONS.keys()), key="stac_raster_collection")
+            with c2:
+                lookback_days = st.selectbox("Archive lookback", [90, 180, 365, 730], index=2, key="stac_raster_lookback")
+            with c3:
+                cloud_limit = st.slider("Maximum scene cloud cover", 0, 80, 40, key="stac_raster_cloud")
+            radius_km = st.number_input("Analysis radius (km)", min_value=0.5, max_value=10.0, value=2.0, step=0.5, key="stac_raster_radius")
+            grid_size = st.selectbox("Analysis grid", [256, 512, 768, 1024], index=1, key="stac_raster_resolution")
+            if st.button("Find public satellite scenes", type="primary", key="find_stac_raster_scenes"):
+                try:
+                    end_day = date.today()
+                    start_day = end_day - timedelta(days=int(lookback_days))
+                    with st.spinner("Searching public satellite archive…"):
+                        found = imagery.search_catalogue(raster_asset["latitude"], raster_asset["longitude"], radius_km, start_day, end_day, collection=imagery.COLLECTIONS[collection_label], max_cloud=cloud_limit, limit=100)
+                        storage.save_scenes(raster_asset["id"], found["items"])
+                    ordered = sorted(found["items"], key=lambda item: (item.get("properties") or {}).get("datetime") or "")
+                    st.session_state["stac_raster_search"] = {"asset_id": raster_asset["id"], "bbox": imagery.point_buffer_bbox(raster_asset["latitude"], raster_asset["longitude"], radius_km), "items": ordered, "width": grid_size, "height": grid_size}
+                    st.success(f"Found {len(ordered)} catalogue scenes.")
+                except Exception as exc:
+                    st.error(f"Public satellite search failed: {type(exc).__name__}: {exc}")
+            search_state = st.session_state.get("stac_raster_search")
+            if search_state and search_state.get("asset_id") == raster_asset["id"]:
+                scene_items = search_state["items"]
+                if len(scene_items) >= 2:
+                    def raster_scene_label(item):
+                        props = item.get("properties") or {}
+                        cloud = props.get("eo:cloud_cover")
+                        cloud_text = f"{float(cloud):.1f}% cloud" if cloud is not None else "cloud unknown"
+                        return f"{props.get('datetime') or 'Unknown date'} · {cloud_text} · {item.get('id', '')}"
+                    ids = [item.get("id") for item in scene_items]
+                    lookup = {item.get("id"): item for item in scene_items}
+                    left, right = st.columns(2)
+                    with left:
+                        old_id = st.selectbox("Reference scene (older)", ids, index=0, format_func=lambda value: raster_scene_label(lookup[value]), key="stac_raster_old_scene")
+                    with right:
+                        new_id = st.selectbox("Current scene (newer)", ids, index=len(ids)-1, format_func=lambda value: raster_scene_label(lookup[value]), key="stac_raster_new_scene")
+                    st.caption("Cloud cover is scene-level metadata. Pixel-level quality masks are applied where available.")
+                    threshold = st.slider("Spectral index change threshold", 0.05, 0.50, 0.15, step=0.01, key="stac_raster_threshold")
+                    if st.button("Download, align and analyse both scenes", type="primary", key="run_stac_raster_analysis", disabled=(old_id == new_id)):
+                        try:
+                            import redeye_raster_pipeline as raster_pipeline
+                            from redeye_object_store import ObjectStore
+                            with st.spinner("Downloading remote raster bands, aligning grids, masking clouds and calculating spectral changes…"):
+                                result = raster_pipeline.collect_stac_pair(raster_asset, lookup[old_id], lookup[new_id], search_state["bbox"], storage, object_store=ObjectStore(), width=search_state["width"], height=search_state["height"], threshold=threshold)
+                            st.session_state["last_stac_raster_result"] = result
+                            st.success("Automatic raster analysis completed and products were saved.")
+                        except Exception as exc:
+                            st.error(f"Raster analysis failed: {type(exc).__name__}: {exc}")
+                            st.caption("Try another scene pair or a smaller analysis grid if source assets are unavailable.")
+                elif scene_items:
+                    st.info("Only one scene was found. Expand the archive lookback or relax the cloud filter.")
+                else:
+                    st.info("No matching public scenes were found.")
+            result = st.session_state.get("last_stac_raster_result")
+            if result and result.get("asset") == raster_asset["name"]:
+                st.markdown("### Spectral change results")
+                comparison = result["comparison"]
+                st.caption(f"Reference: {result['previous'].get('acquisition_timestamp') or result['previous'].get('scene_id')} · Current: {result['current'].get('acquisition_timestamp') or result['current'].get('scene_id')}")
+                q1, q2, q3 = st.columns(3)
+                q1.metric("Common valid pixels", f"{comparison['comparisons']['NDVI']['valid_pixels']:,}")
+                q2.metric("Reference QA mask", "Applied" if result["previous"].get("qa_mask_available") else "Unavailable")
+                q3.metric("Current QA mask", "Applied" if result["current"].get("qa_mask_available") else "Unavailable")
+                rows = []
+                for name, values in comparison["comparisons"].items():
+                    rows.append({"Index": name, "Reference mean": comparison["previous_summary"][name]["mean"], "Current mean": comparison["current_summary"][name]["mean"], "Mean change": values["mean_change"], "Changed pixels (%)": values["changed_percent_of_valid_pixels"], "Changed pixels": values["changed_pixels"]})
+                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+                st.info(comparison["warning"])
+                from redeye_object_store import ObjectStore
+                try:
+                    object_store = ObjectStore()
+                    st.download_button("Download spectral report (JSON)", object_store.get_bytes(result["stored_result"]), "redeye-spectral-analysis.json", "application/json")
+                    d1, d2 = st.columns(2)
+                    d1.download_button("Download reference GeoTIFF", object_store.get_bytes(result["previous_object"]), "redeye-reference-multispectral.tif", "image/tiff")
+                    d2.download_button("Download current GeoTIFF", object_store.get_bytes(result["current_object"]), "redeye-current-multispectral.tif", "image/tiff")
+                except Exception as exc:
+                    st.caption(f"Raster products were saved but are unavailable for download in this session: {type(exc).__name__}.")
+                st.caption(f"Saved product ID: {result['raster_product_id']} · {result['saved_observations']} metric observations persisted.")
+            history = storage.list_raster_products(raster_asset["id"], limit=20)
+            if history:
+                st.markdown("### Stored raster analysis history")
+                st.dataframe(pd.DataFrame([{"Observed": row["observed_at"], "Reference": row["reference_at"], "Product": row["product_type"], "Created": row["created_at"], "Product ID": row["id"]} for row in history]), use_container_width=True, hide_index=True)
+        else:
+            st.info("Register an asset before running satellite raster analysis.")
+
     provenance = st.session_state.get("auto_comparison_provenance")
     if provenance:
         st.markdown("**Automatic retrieval provenance**")
