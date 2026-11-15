@@ -28,8 +28,7 @@ class WorkerTests(unittest.TestCase):
         list_assets.return_value = [asset]
         search.return_value = {"items": items}
         collect.return_value = {"asset": "Test site", "raster_product_id": "product-1"}
-        with patch("redeye_worker.screen_all_assets", return_value=0):
-            result = redeye_worker.run_raster_cycle()
+        result = redeye_worker.run_raster_cycle()
         self.assertEqual(result["provider"], "Earth Search public STAC")
         self.assertEqual(result["assets_processed"], 1)
         self.assertEqual(result["results"][0]["raster_product_id"], "product-1")
