@@ -15,6 +15,30 @@ import redeye_storage as storage
 LOG = logging.getLogger("redeye.worker")
 
 
+def screen_asset_intelligence(asset):
+    """Run evidence-backed statistical screening and persist candidate alerts."""
+    import redeye_intelligence as intelligence
+    external = storage.list_external_observations(asset["id"], limit=5000)
+    scenes = storage.list_scenes(asset["id"], limit=2000)
+    observations = storage.list_observations(asset["id"])
+    report = intelligence.build_asset_report(asset, external, scenes, observations)
+    return storage.save_anomaly_alerts(asset["id"], report["anomalies"])
+
+
+def screen_all_assets(assets=None):
+    assets = assets if assets is not None else storage.list_assets()
+    created = 0
+    for asset in assets:
+        try:
+            count = screen_asset_intelligence(asset)
+            created += count
+            if count:
+                LOG.warning("Recorded %s candidate intelligence alert(s) for %s", count, asset["name"])
+        except Exception:
+            LOG.exception("Intelligence screening failed for %s", asset["name"])
+    return created
+
+
 def run_cycle(lookback_days=30):
     storage.init_db()
     assets = storage.list_assets()
@@ -31,8 +55,10 @@ def run_cycle(lookback_days=30):
             LOG.exception("Asset collection failed: %s", asset["name"])
             results.append({"asset_id": asset["id"], "asset_name": asset["name"],
                             "error": "Collection failed; see worker logs."})
+    alerts_created = screen_all_assets(assets)
     return {"run_at": datetime.now(timezone.utc).isoformat(),
-            "assets_processed": len(assets), "results": results}
+            "assets_processed": len(assets), "alerts_created": alerts_created,
+            "results": results}
 
 
 
@@ -95,9 +121,10 @@ def run_raster_cycle():
             except Exception:
                 LOG.exception("Public STAC raster monitoring failed for %s", asset["name"])
                 results.append({"asset_id": asset["id"], "error": "Public raster job failed; see worker logs."})
+        alerts_created = screen_all_assets(assets)
         return {"run_at": datetime.now(timezone.utc).isoformat(),
-                "assets_processed": len(assets), "provider": "Earth Search public STAC",
-                "results": results}
+                "assets_processed": len(assets), "alerts_created": alerts_created,
+                "provider": "Earth Search public STAC", "results": results}
     for asset in assets:
         try:
             result = raster_pipeline.collect_raster_change(
@@ -114,8 +141,10 @@ def run_raster_cycle():
         except Exception:
             LOG.exception("Raster monitoring failed for %s", asset["name"])
             results.append({"asset_id": asset["id"], "error": "Raster job failed; see worker logs."})
+    alerts_created = screen_all_assets(assets)
     return {"run_at": datetime.now(timezone.utc).isoformat(),
-            "assets_processed": len(assets), "results": results}
+            "assets_processed": len(assets), "alerts_created": alerts_created,
+            "results": results}
 
 
 
