@@ -217,11 +217,11 @@ def init_db():
             db.execute("""UPDATE assets SET geom=ST_SetSRID(ST_MakePoint(longitude,latitude),4326)
                           WHERE geom IS NULL""")
             db.execute("CREATE INDEX IF NOT EXISTS idx_assets_geom ON assets USING GIST(geom)")
-            db.execute("""CREATE OR REPLACE FUNCTION redeye_sync_asset_geom() RETURNS trigger AS $
+            db.execute("""CREATE OR REPLACE FUNCTION redeye_sync_asset_geom() RETURNS trigger AS $$
                           BEGIN
                             NEW.geom := ST_SetSRID(ST_MakePoint(NEW.longitude,NEW.latitude),4326);
                             RETURN NEW;
-                          END; $ LANGUAGE plpgsql""")
+                          END; $$ LANGUAGE plpgsql""")
             db.execute("DROP TRIGGER IF EXISTS trg_redeye_sync_asset_geom ON assets")
             db.execute("""CREATE TRIGGER trg_redeye_sync_asset_geom BEFORE INSERT OR UPDATE OF latitude,longitude
                           ON assets FOR EACH ROW EXECUTE FUNCTION redeye_sync_asset_geom()""")
