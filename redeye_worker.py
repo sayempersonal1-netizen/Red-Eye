@@ -62,8 +62,59 @@ def run_cycle(lookback_days=30):
 
 
 
+def collect_public_stac_asset(asset, store):
+    """Find the newest public Sentinel-2 scene and a historical reference, then compare."""
+    import redeye_imagery as imagery
+    import redeye_raster_pipeline as raster_pipeline
+    from datetime import date, timedelta
+
+    end_day = date.today()
+    lookback = max(90, int(os.getenv("REDEYE_PUBLIC_STAC_LOOKBACK_DAYS", "365")))
+    start_day = end_day - timedelta(days=lookback)
+    radius = float(os.getenv("REDEYE_RASTER_RADIUS_KM", "3"))
+    search = imagery.search_catalogue(
+        asset["latitude"], asset["longitude"], radius, start_day, end_day,
+        collection="sentinel-2-l2a",
+        max_cloud=int(os.getenv("REDEYE_RASTER_MAX_CLOUD", "40")), limit=100,
+    )
+    items = sorted(search["items"],
+        key=lambda item: (item.get("properties") or {}).get("datetime") or "")
+    storage.save_scenes(asset["id"], items)
+    if len(items) < 2:
+        return {"asset_id": asset["id"], "status": "insufficient_public_scenes"}
+    latest = items[-1]
+    latest_stamp = (latest.get("properties") or {}).get("datetime")
+    if not latest_stamp:
+        return {"asset_id": asset["id"], "status": "latest_scene_missing_timestamp"}
+    latest_date = datetime.fromisoformat(latest_stamp.replace("Z", "+00:00"))
+    target = latest_date - timedelta(days=int(os.getenv("REDEYE_RASTER_REFERENCE_DAYS", "30")))
+    candidates = []
+    for item in items[:-1]:
+        stamp = (item.get("properties") or {}).get("datetime")
+        if not stamp:
+            continue
+        acquired = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        if (latest_date - acquired).days >= 7:
+            candidates.append((item, acquired))
+    if not candidates:
+        return {"asset_id": asset["id"], "status": "no_reference_scene"}
+    reference, reference_date = min(
+        candidates, key=lambda pair: abs((pair[1] - target).total_seconds()))
+    bbox = imagery.point_buffer_bbox(asset["latitude"], asset["longitude"], radius)
+    result = raster_pipeline.collect_stac_pair(
+        asset, reference, latest, bbox, storage, object_store=store,
+        width=int(os.getenv("REDEYE_RASTER_WIDTH", "512")),
+        height=int(os.getenv("REDEYE_RASTER_HEIGHT", "512")),
+        threshold=float(os.getenv("REDEYE_RASTER_INDEX_THRESHOLD", "0.15")),
+    )
+    result["provider"] = "Earth Search public STAC"
+    result["reference_date"] = reference_date.isoformat()
+    result["current_date"] = latest_date.isoformat()
+    return result
+
+
 def run_raster_cycle():
-    """Acquire current/reference multispectral mosaics and persist change products."""
+    """Acquire current/reference multispectral scenes and persist change products."""
     import redeye_raster_pipeline as raster_pipeline
     from redeye_object_store import ObjectStore
 
@@ -71,79 +122,42 @@ def run_raster_cycle():
     assets = storage.list_assets()
     results = []
     store = ObjectStore()
-    if not secrets.get_secret_values("SENTINEL_HUB_CLIENT_ID") or not secrets.get_secret_values("SENTINEL_HUB_CLIENT_SECRET"):
-        import redeye_imagery as imagery
-        from datetime import date, timedelta
-        LOG.info("Sentinel Hub credentials unavailable; using public Earth Search COG imagery.")
-        for asset in assets:
-            try:
-                end_day = date.today()
-                start_day = end_day - timedelta(days=max(90, int(os.getenv("REDEYE_PUBLIC_STAC_LOOKBACK_DAYS", "365"))))
-                search = imagery.search_catalogue(
-                    asset["latitude"], asset["longitude"],
-                    float(os.getenv("REDEYE_RASTER_RADIUS_KM", "3")),
-                    start_day, end_day, collection="sentinel-2-l2a",
-                    max_cloud=int(os.getenv("REDEYE_RASTER_MAX_CLOUD", "40")), limit=100,
-                )
-                items = sorted(search["items"],
-                    key=lambda item: (item.get("properties") or {}).get("datetime") or "")
-                storage.save_scenes(asset["id"], items)
-                if len(items) < 2:
-                    results.append({"asset_id": asset["id"], "status": "insufficient_public_scenes"})
-                    continue
-                latest = items[-1]
-                latest_date = datetime.fromisoformat(
-                    (latest.get("properties") or {})["datetime"].replace("Z", "+00:00")
-                )
-                target = latest_date - timedelta(days=int(os.getenv("REDEYE_RASTER_REFERENCE_DAYS", "30")))
-                candidates = [item for item in items[:-1]
-                    if (latest_date - datetime.fromisoformat(
-                        (item.get("properties") or {})["datetime"].replace("Z", "+00:00")
-                    )).days >= 7]
-                if not candidates:
-                    results.append({"asset_id": asset["id"], "status": "no_reference_scene"})
-                    continue
-                reference = min(candidates, key=lambda item: abs(
-                    (datetime.fromisoformat((item.get("properties") or {})["datetime"].replace("Z", "+00:00")) - target).total_seconds()
-                ))
-                bbox = imagery.point_buffer_bbox(
-                    asset["latitude"], asset["longitude"],
-                    float(os.getenv("REDEYE_RASTER_RADIUS_KM", "3")))
-                import redeye_raster_pipeline as raster_pipeline
-                result = raster_pipeline.collect_stac_pair(
-                    asset, reference, latest, bbox, storage, object_store=store,
-                    width=int(os.getenv("REDEYE_RASTER_WIDTH", "512")),
-                    height=int(os.getenv("REDEYE_RASTER_HEIGHT", "512")),
-                    threshold=float(os.getenv("REDEYE_RASTER_INDEX_THRESHOLD", "0.15")),
-                )
-                results.append(result)
-                LOG.info("Public STAC raster comparison stored for %s", asset["name"])
-            except Exception:
-                LOG.exception("Public STAC raster monitoring failed for %s", asset["name"])
-                results.append({"asset_id": asset["id"], "error": "Public raster job failed; see worker logs."})
-        alerts_created = screen_all_assets(assets)
-        return {"run_at": datetime.now(timezone.utc).isoformat(),
-                "assets_processed": len(assets), "alerts_created": alerts_created,
-                "provider": "Earth Search public STAC", "results": results}
+    hub_configured = bool(
+        secrets.get_secret_values("SENTINEL_HUB_CLIENT_ID")
+        and secrets.get_secret_values("SENTINEL_HUB_CLIENT_SECRET")
+    )
     for asset in assets:
+        if hub_configured:
+            try:
+                result = raster_pipeline.collect_raster_change(
+                    asset, secrets, storage, object_store=store,
+                    reference_days=int(os.getenv("REDEYE_RASTER_REFERENCE_DAYS", "30")),
+                    radius_km=float(os.getenv("REDEYE_RASTER_RADIUS_KM", "3")),
+                    window_days=int(os.getenv("REDEYE_RASTER_WINDOW_DAYS", "3")),
+                    max_cloud=int(os.getenv("REDEYE_RASTER_MAX_CLOUD", "40")),
+                    width=int(os.getenv("REDEYE_RASTER_WIDTH", "1024")),
+                    height=int(os.getenv("REDEYE_RASTER_HEIGHT", "1024")),
+                )
+                result["provider"] = "Sentinel Hub Process API"
+                results.append(result)
+                LOG.info("Sentinel Hub raster comparison stored for %s", asset["name"])
+                continue
+            except Exception:
+                LOG.exception("Sentinel Hub raster processing failed for %s; trying public STAC fallback", asset["name"])
+        else:
+            LOG.info("Sentinel Hub OAuth unavailable; using public Earth Search COG imagery for %s", asset["name"])
         try:
-            result = raster_pipeline.collect_raster_change(
-                asset, secrets, storage, object_store=store,
-                reference_days=int(os.getenv("REDEYE_RASTER_REFERENCE_DAYS", "30")),
-                radius_km=float(os.getenv("REDEYE_RASTER_RADIUS_KM", "3")),
-                window_days=int(os.getenv("REDEYE_RASTER_WINDOW_DAYS", "3")),
-                max_cloud=int(os.getenv("REDEYE_RASTER_MAX_CLOUD", "40")),
-                width=int(os.getenv("REDEYE_RASTER_WIDTH", "1024")),
-                height=int(os.getenv("REDEYE_RASTER_HEIGHT", "1024")),
-            )
+            result = collect_public_stac_asset(asset, store)
             results.append(result)
-            LOG.info("Raster comparison stored for %s", asset["name"])
+            if result.get("raster_product_id"):
+                LOG.info("Public STAC raster comparison stored for %s", asset["name"])
         except Exception:
-            LOG.exception("Raster monitoring failed for %s", asset["name"])
-            results.append({"asset_id": asset["id"], "error": "Raster job failed; see worker logs."})
+            LOG.exception("Public STAC raster monitoring failed for %s", asset["name"])
+            results.append({"asset_id": asset["id"], "error": "Public raster job failed; see worker logs."})
     alerts_created = screen_all_assets(assets)
     return {"run_at": datetime.now(timezone.utc).isoformat(),
             "assets_processed": len(assets), "alerts_created": alerts_created,
+            "provider": "Sentinel Hub with public STAC fallback" if hub_configured else "Earth Search public STAC",
             "results": results}
 
 
