@@ -102,7 +102,7 @@ def _stac_asset_href(item, aliases, required=True):
 
 def fetch_stac_scene(item, bbox, width=1024, height=1024):
     """Read public Earth Search COG bands into a common EPSG:3857 grid."""
-    from rasterio.warp import reproject, Resampling, transform_bounds
+    from rasterio.warp import reproject, transform_bounds
     from rasterio.transform import from_bounds
     from rasterio.enums import Resampling as RasterResampling
 
@@ -160,7 +160,7 @@ def fetch_stac_scene(item, bbox, width=1024, height=1024):
                     src_transform=source.transform, src_crs=source.crs,
                     src_nodata=source.nodata, dst_transform=transform,
                     dst_crs=grid["crs"], dst_nodata=0,
-                    resampling=Resampling.nearest, num_threads=2)
+                    resampling=RasterResampling.nearest, num_threads=2)
         if is_landsat or qa_key == "qa_pixel":
             qa_values = np.nan_to_num(qa, nan=0).astype(np.uint16)
             invalid_bits = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5)
