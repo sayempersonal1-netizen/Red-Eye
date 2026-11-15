@@ -38,14 +38,16 @@ with st.sidebar:
         type="password",
         help="Stored in Streamlit's secret settings or entered for this session. Never commit it to GitHub.",
     )
-    source = st.selectbox(
-        "Satellite feed",
-        ["VIIRS_SNPP_NRT", "VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT"],
-        format_func=lambda x: {
-            "VIIRS_SNPP_NRT": "Suomi-NPP VIIRS (near real-time)",
-            "VIIRS_NOAA20_NRT": "NOAA-20 VIIRS (near real-time)",
-            "VIIRS_NOAA21_NRT": "NOAA-21 VIIRS (near real-time)",
-        }[x],
+    feed_options = {
+        "Suomi-NPP VIIRS": "VIIRS_SNPP_NRT",
+        "NOAA-20 VIIRS": "VIIRS_NOAA20_NRT",
+        "NOAA-21 VIIRS": "VIIRS_NOAA21_NRT",
+    }
+    selected_feeds = st.multiselect(
+        "Satellite feeds to compare",
+        list(feed_options),
+        default=["Suomi-NPP VIIRS", "NOAA-20 VIIRS", "NOAA-21 VIIRS"],
+        help="Compare the three VIIRS near-real-time feeds over the same Bangladesh area and date window.",
     )
     # NASA FIRMS Area API currently accepts a 1–5 day range per request.
     days = st.slider("Look-back window (days)", min_value=1, max_value=5, value=2)
@@ -147,10 +149,28 @@ if not firms_key:
     st.stop()
 
 try:
-    with st.spinner("Requesting recent NASA FIRMS detections…"):
-        raw = load_firms(firms_key.strip(), source, days)
+    if not selected_feeds:
+        st.info("Select at least one satellite feed in the sidebar.")
+        st.stop()
+    with st.spinner("Requesting selected NASA FIRMS satellite feeds…"):
+        feed_frames = []
+        feed_errors = []
+        for feed_label in selected_feeds:
+            feed_id = feed_options[feed_label]
+            try:
+                feed_data = load_firms(firms_key.strip(), feed_id, days)
+                if not feed_data.empty:
+                    feed_data = feed_data.copy()
+                    feed_data["feed_id"] = feed_id
+                    feed_data["feed_label"] = feed_label
+                feed_frames.append(feed_data)
+            except (requests.RequestException, ValueError, pd.errors.ParserError) as exc:
+                feed_errors.append(f"{feed_label}: {exc}")
+        raw = pd.concat(feed_frames, ignore_index=True, sort=False) if feed_frames else pd.DataFrame()
+    for feed_error in feed_errors:
+        st.warning(f"Could not load one selected feed — {feed_error}")
     if raw.empty:
-        st.warning("NASA FIRMS returned no detections for this area and time window.")
+        st.warning("The selected NASA FIRMS feeds returned no detections for this area and time window.")
         filtered = raw
     else:
         filtered = raw.copy()
@@ -159,7 +179,8 @@ try:
                 {"h": "high", "n": "nominal", "l": "low"}
             )
             filtered = filtered[normalized == min_confidence]
-        st.success(f"Loaded {len(raw):,} detections from NASA FIRMS.")
+        loaded_feeds = raw["feed_label"].nunique() if "feed_label" in raw.columns else len(selected_feeds)
+        st.success(f"Loaded {len(raw):,} observations across {loaded_feeds} satellite feed(s).")
     # Normalize source confidence labels while preserving original FIRMS values.
     confidence_values = raw.get("confidence", pd.Series(index=raw.index, dtype=str)).astype(str).str.lower()
     high_count = confidence_values.isin(["high", "h"]).sum()
@@ -204,7 +225,18 @@ try:
         if not latest.empty and pd.notna(latest.iloc[0]["_date"]):
             latest_date = latest.iloc[0]["_date"].strftime("%Y-%m-%d")
             latest_time = int(latest.iloc[0]["_time"])
-            st.caption(f"Latest observation in this response: {latest_date} at {latest_time:04d} UTC · Feed: {source} · Look-back: {days} day(s)")
+            st.caption(f"Latest observation in this response: {latest_date} at {latest_time:04d} UTC · Feeds: {', '.join(selected_feeds)} · Look-back: {days} day(s)")
+
+    # Per-feed comparison helps distinguish coverage differences from changes in activity.
+    if not raw.empty and "feed_label" in raw.columns:
+        st.subheader("Satellite feed comparison")
+        feed_summary = raw.groupby("feed_label").agg(
+            Observations=("latitude", "size"),
+            Mean_FRP_MW=("frp", "mean") if "frp" in raw.columns else ("latitude", "size"),
+            High_confidence=("confidence", lambda values: values.astype(str).str.lower().isin(["h", "high"]).sum()) if "confidence" in raw.columns else ("latitude", "size"),
+        ).reset_index()
+        st.dataframe(feed_summary, use_container_width=True, hide_index=True)
+        st.caption("Feed totals are separate sensor observations. The same thermal event may be detected by more than one satellite; do not add feed counts as unique incidents.")
 
     # FRP bands are screening aids only, not official fire-severity classifications.
     if not raw.empty and "frp" in raw.columns:
@@ -263,7 +295,7 @@ try:
     with right:
         st.subheader("Latest detections")
         if not filtered.empty:
-            preferred = [c for c in ["acq_date", "acq_time", "satellite", "instrument", "latitude", "longitude", "confidence", "bright_ti4", "bright_ti5", "frp", "daynight", "scan", "track", "version"] if c in filtered.columns]
+            preferred = [c for c in ["acq_date", "acq_time", "feed_label", "satellite", "instrument", "latitude", "longitude", "confidence", "bright_ti4", "bright_ti5", "frp", "daynight", "scan", "track", "version"] if c in filtered.columns]
             display_rows = filtered.copy()
             if {"acq_date", "acq_time"}.issubset(display_rows.columns):
                 display_rows["_date_sort"] = pd.to_datetime(display_rows["acq_date"], errors="coerce")
