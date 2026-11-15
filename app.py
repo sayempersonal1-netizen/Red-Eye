@@ -1115,7 +1115,7 @@ elif page == "API & integrations":
     st.write(
         "- **Working now:** Sentinel-2/Landsat STAC discovery; Sentinel Hub automatic two-date RGB retrieval and deterministic pixel comparison when configured; Open-Meteo, OpenStreetMap, NASA CMR, Planet catalogue, FRED, EIA, Alpha Vantage and AISstream ingestion; normalized persistent observations; initial robust statistical outlier screening.\n"
         "- **Credentials remain in the central vault:** provider access depends on configured keys, account permissions, quotas and licensing.\n"
-        "- **Still being built:** full-resolution raster ingestion, cloud masking and rigorous geospatial co-registration, sector-specific computer vision, documented OPIE product integration, cross-source event correlation, scheduled monitoring, alerts and production database/storage."
+        "- **Still being built:** full-resolution raster ingestion, cloud masking and rigorous geospatial co-registration, sector-specific computer vision, documented OPIE product integration, cross-source event correlation, scheduled background monitoring and production database/storage."
     )
     st.caption(
         "NASA FIRMS MAP_KEY is recognized as an existing credential slot for compatibility. "
@@ -1129,9 +1129,9 @@ else:
         ("Sentinel-2 imagery discovery", "Search public STAC catalogue by facility location, date and cloud cover; save scene metadata and asset links.", "Implemented"),
         ("Automatic satellite comparison", "Retrieve Sentinel Hub RGB mosaics for two dates and calculate deterministic pixel differences; rigorous geospatial co-registration and cloud masking remain.", "Partially implemented"),
         ("Sector-specific computer vision", "Facility-aware detection and segmentation for tanks, yards, buildings, stockpiles and other assets.", "Planned"),
-        ("Cross-source intelligence", "Weather, mapped infrastructure, NASA CMR, Planet catalogue, FRED, EIA, Alpha Vantage and AISstream adapters with normalized persistence.", "Partially implemented"),
+        ("Cross-source intelligence", "One-click per-asset collection across public and configured weather, satellite catalogues, infrastructure, economic and maritime adapters.", "Partially implemented"),
         ("Statistical anomaly screening", "Robust median/MAD outlier screening for sufficiently long numeric series; facility baselines and peer comparisons remain.", "Partially implemented"),
-        ("Reports and alerts", "Evidence-linked facility profiles, sector dashboards, reports and configurable notifications.", "Planned"),
+        ("Reports and alerts", "Asset intelligence reports with data-quality checks, Markdown/JSON exports and a deduplicated candidate-alert review centre.", "Partially implemented"),
         ("Production deployment", "Managed database, scheduled ingestion, access control, audit trail, backups and monitoring.", "Planned"),
     ]
     for title, description, status in roadmap:
