@@ -13,6 +13,11 @@ from streamlit_folium import st_folium
 
 import redeye_imagery as imagery
 import redeye_storage as storage
+import importlib
+
+# Streamlit Cloud can hot-pull app.py while retaining an already-imported helper module.
+# Reload storage from the checked-out repository so newly added storage APIs are available.
+storage = importlib.reload(storage)
 import redeye_secrets as secrets_manager
 import redeye_opie
 import redeye_sentinelhub as sentinelhub
