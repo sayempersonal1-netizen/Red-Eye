@@ -1,0 +1,88 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: redeye
+      POSTGRES_USER: redeye
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-redeye-local-change-me}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U redeye -d redeye"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:RELEASE.2024-10-13T13-34-11Z
+    command: server /data --console-address ":9001"
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${REDEYE_S3_ACCESS_KEY:-redeye-local}
+      MINIO_ROOT_PASSWORD: ${REDEYE_S3_SECRET_KEY:-redeye-local-secret-change-me}
+    volumes:
+      - object_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "9001:9001"
+
+  minio-init:
+    image: minio/mc:RELEASE.2024-10-08T09-37-26Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      mc alias set redeye http://minio:9000
+      ${REDEYE_S3_ACCESS_KEY:-redeye-local}
+      ${REDEYE_S3_SECRET_KEY:-redeye-local-secret-change-me} &&
+      mc mb --ignore-existing redeye/redeye-artifacts
+
+  app:
+    build: .
+    restart: unless-stopped
+    command: streamlit run app.py --server.address 0.0.0.0 --server.port 8501
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://redeye:${POSTGRES_PASSWORD:-redeye-local-change-me}@postgres:5432/redeye
+      REDEYE_S3_ENDPOINT: http://minio:9000
+      REDEYE_S3_BUCKET: redeye-artifacts
+      REDEYE_S3_ACCESS_KEY: ${REDEYE_S3_ACCESS_KEY:-redeye-local}
+      REDEYE_S3_SECRET_KEY: ${REDEYE_S3_SECRET_KEY:-redeye-local-secret-change-me}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    ports:
+      - "8501:8501"
+
+  worker:
+    build: .
+    restart: unless-stopped
+    command: python redeye_worker.py
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://redeye:${POSTGRES_PASSWORD:-redeye-local-change-me}@postgres:5432/redeye
+      REDEYE_S3_ENDPOINT: http://minio:9000
+      REDEYE_S3_BUCKET: redeye-artifacts
+      REDEYE_S3_ACCESS_KEY: ${REDEYE_S3_ACCESS_KEY:-redeye-local}
+      REDEYE_S3_SECRET_KEY: ${REDEYE_S3_SECRET_KEY:-redeye-local-secret-change-me}
+      REDEYE_MONITOR_INTERVAL_MINUTES: ${REDEYE_MONITOR_INTERVAL_MINUTES:-360}
+      REDEYE_RASTER_INTERVAL_HOURS: ${REDEYE_RASTER_INTERVAL_HOURS:-24}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:
+  object_data:
