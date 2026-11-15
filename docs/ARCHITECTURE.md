@@ -36,6 +36,12 @@ The storage layer supports SQLite for local development and PostgreSQL with Post
 
 The Docker Compose deployment provides PostgreSQL/PostGIS, MinIO, the Streamlit application and a separate worker. Configure credentials and passwords outside the repository. For internet-facing production, add TLS termination, identity and access management, network restrictions, managed secrets, backups, restore drills, metrics/log aggregation, retention policies and horizontally scalable job orchestration.
 
+## Production runtime
+
+The self-hosted Compose deployment defines a PostGIS database, MinIO S3-compatible object store, Streamlit web process and independent APScheduler worker. The storage layer supports SQLite for lightweight local use and PostgreSQL/PostGIS through `DATABASE_URL`; geospatial point geometry is synchronized from asset longitude/latitude. Large raster products are stored as GeoTIFF objects, while database rows retain provenance and object references.
+
+The worker runs cross-source collection and multispectral monitoring on separate configurable intervals. When Sentinel Hub OAuth is unavailable, it falls back to public Earth Search Sentinel-2 COG scenes and runs raster comparison without a paid imagery API. The public COG path is limited by catalogue availability, source asset accessibility and the selected scene's pixel quality. The Sentinel Hub Process API path is available when an entitled account is configured.
+
 ## Explicit production gaps
 
 The current hosted single-instance Streamlit/SQLite deployment is not a production-grade global monitoring backend. Durable multi-user operation requires managed PostgreSQL/PostGIS, object storage for raster assets, a persistent job queue and scheduler, worker services, authentication/authorization, monitoring/observability, backups and deployment secrets. Sector-specific computer vision, complete OPIE product integration, event correlation, outbound alert delivery and high-availability distributed job orchestration remain unfinished. Sentinel Hub processing is account- and quota-dependent.
