@@ -1481,6 +1481,8 @@ elif page == "Cross-source data":
                     saved = storage.save_external_observations(
                         selected_asset["id"], result["source"], planet_rows
                     )
+                    st.session_state["planet_items_asset_id"] = selected_asset["id"]
+                    st.session_state["planet_items"] = result["items"]
                     st.success(f"Found {len(result['items'])} Planet scenes; saved {saved} scene records.")
                     if result["items"]:
                         st.dataframe(pd.DataFrame([{
