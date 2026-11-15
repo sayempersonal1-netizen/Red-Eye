@@ -80,6 +80,23 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_external_asset_source_date
             ON external_observations(asset_id, source, observed_at);
+        CREATE TABLE IF NOT EXISTS alerts (
+            id TEXT PRIMARY KEY,
+            asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+            source TEXT NOT NULL,
+            metric TEXT NOT NULL,
+            detected_at TEXT NOT NULL,
+            current_value REAL NOT NULL,
+            baseline_value REAL NOT NULL,
+            robust_z_score REAL,
+            severity TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'OPEN',
+            details_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(asset_id, source, metric, detected_at)
+        );
+        CREATE INDEX IF NOT EXISTS idx_alerts_asset_status
+            ON alerts(asset_id, status, created_at);
         """)
 
 
@@ -269,3 +286,63 @@ def seed_starter_assets():
             )
             added += 1
     return added
+
+
+def save_anomaly_alerts(asset_id, anomalies):
+    """Persist deduplicated candidate alerts from statistical screening."""
+    saved = 0
+    with connect() as db:
+        for item in anomalies:
+            detected_at = str(item.get("latest_timestamp") or "")
+            if not detected_at:
+                continue
+            score = item.get("robust_z_score")
+            try:
+                score = float(score) if score is not None else None
+            except (TypeError, ValueError):
+                score = None
+            magnitude = abs(score) if score is not None else 99.0
+            severity = "HIGH" if magnitude >= 5 else "MEDIUM"
+            cursor = db.execute(
+                """INSERT OR IGNORE INTO alerts
+                (id,asset_id,source,metric,detected_at,current_value,baseline_value,
+                 robust_z_score,severity,details_json)
+                VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (str(uuid4()), asset_id, str(item.get("source", "Unknown")),
+                 str(item.get("metric", "unknown")), detected_at,
+                 float(item.get("latest_value", 0)),
+                 float(item.get("baseline_median", 0)), score, severity,
+                 json.dumps(item, sort_keys=True, default=str)),
+            )
+            saved += cursor.rowcount
+    return saved
+
+
+def list_alerts(asset_id=None, status=None, limit=500):
+    query = """SELECT x.*, a.name AS asset_name FROM alerts x
+               JOIN assets a ON a.id=x.asset_id"""
+    clauses, params = [], []
+    if asset_id:
+        clauses.append("x.asset_id=?")
+        params.append(asset_id)
+    if status:
+        clauses.append("x.status=?")
+        params.append(status)
+    if clauses:
+        query += " WHERE " + " AND ".join(clauses)
+    query += " ORDER BY x.created_at DESC LIMIT ?"
+    params.append(int(limit))
+    with connect() as db:
+        rows = [dict(row) for row in db.execute(query, params)]
+    for row in rows:
+        row["details"] = json.loads(row.pop("details_json") or "{}")
+    return rows
+
+
+def update_alert_status(alert_id, status):
+    allowed = {"OPEN", "REVIEWED", "DISMISSED"}
+    if status not in allowed:
+        raise ValueError("Unsupported alert status.")
+    with connect() as db:
+        cursor = db.execute("UPDATE alerts SET status=? WHERE id=?", (status, alert_id))
+    return cursor.rowcount == 1
