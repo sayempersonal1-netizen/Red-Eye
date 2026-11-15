@@ -389,3 +389,110 @@ def fetch_eia_series(api_key, series_id="PET.RWTC.D", length=120):
         })
     return {"source": "US Energy Information Administration", "rows": rows,
             "metadata": {"series_id": series_id, "returned": len(rows)}}
+
+
+def fetch_openweather_current(api_key, latitude, longitude, units="metric"):
+    """Fetch current conditions from OpenWeather Current Weather Data API 2.5."""
+    if not api_key:
+        raise ValueError("OPENWEATHER_API_KEY is not configured.")
+    if units not in {"standard", "metric", "imperial"}:
+        raise ValueError("units must be standard, metric or imperial.")
+    payload = _request_json(
+        "https://api.openweathermap.org/data/2.5/weather",
+        params={"lat": float(latitude), "lon": float(longitude),
+                "appid": str(api_key).strip(), "units": units},
+    )
+    main = payload.get("main") or {}
+    wind = payload.get("wind") or {}
+    clouds = payload.get("clouds") or {}
+    rain = payload.get("rain") or {}
+    snow = payload.get("snow") or {}
+    weather = (payload.get("weather") or [{}])[0]
+    timestamp = payload.get("dt")
+    if timestamp is None:
+        raise ValueError("OpenWeather response did not include an observation timestamp.")
+    observed_at = date.fromtimestamp(int(timestamp)).isoformat()
+    temperature_unit = {"metric": "°C", "imperial": "°F", "standard": "K"}[units]
+    rows = []
+    values = [
+        ("temperature", main.get("temp"), temperature_unit),
+        ("feels_like", main.get("feels_like"), temperature_unit),
+        ("humidity", main.get("humidity"), "%"),
+        ("pressure", main.get("pressure"), "hPa"),
+        ("wind_speed", wind.get("speed"), {"metric": "m/s", "imperial": "mph", "standard": "m/s"}[units]),
+        ("wind_direction", wind.get("deg"), "degrees"),
+        ("cloud_cover", clouds.get("all"), "%"),
+        ("visibility", payload.get("visibility"), "m"),
+        ("rain_1h", rain.get("1h"), "mm"),
+        ("snow_1h", snow.get("1h"), "mm"),
+    ]
+    for metric, value, unit in values:
+        if value is not None:
+            rows.append({
+                "observed_at": observed_at, "metric": metric,
+                "value": float(value), "unit": unit,
+                "metadata": {"weather": weather.get("description"),
+                             "condition": weather.get("main"),
+                             "provider_timestamp": int(timestamp),
+                             "city": payload.get("name"),
+                             "country": (payload.get("sys") or {}).get("country"),
+                             "units": units, "source_product": "current_weather"},
+            })
+    return {"source": "OpenWeather", "rows": rows,
+            "metadata": {"city": payload.get("name"), "country": (payload.get("sys") or {}).get("country"),
+                         "weather": weather.get("description"), "timestamp": int(timestamp)}}
+
+
+def fetch_openweather_forecast(api_key, latitude, longitude, units="metric", count=40):
+    """Fetch 5-day/3-hour forecast from OpenWeather Forecast API 2.5."""
+    if not api_key:
+        raise ValueError("OPENWEATHER_API_KEY is not configured.")
+    if units not in {"standard", "metric", "imperial"}:
+        raise ValueError("units must be standard, metric or imperial.")
+    payload = _request_json(
+        "https://api.openweathermap.org/data/2.5/forecast",
+        params={"lat": float(latitude), "lon": float(longitude),
+                "appid": str(api_key).strip(), "units": units,
+                "cnt": min(max(int(count), 1), 40)},
+    )
+    entries = payload.get("list") or []
+    temperature_unit = {"metric": "°C", "imperial": "°F", "standard": "K"}[units]
+    wind_unit = {"metric": "m/s", "imperial": "mph", "standard": "m/s"}[units]
+    rows = []
+    for entry in entries:
+        timestamp = entry.get("dt")
+        if timestamp is None:
+            continue
+        observed_at = date.fromtimestamp(int(timestamp)).isoformat()
+        main = entry.get("main") or {}
+        wind = entry.get("wind") or {}
+        clouds = entry.get("clouds") or {}
+        rain = entry.get("rain") or {}
+        snow = entry.get("snow") or {}
+        weather = (entry.get("weather") or [{}])[0]
+        values = [
+            ("forecast_temperature", main.get("temp"), temperature_unit),
+            ("forecast_feels_like", main.get("feels_like"), temperature_unit),
+            ("forecast_humidity", main.get("humidity"), "%"),
+            ("forecast_pressure", main.get("pressure"), "hPa"),
+            ("forecast_wind_speed", wind.get("speed"), wind_unit),
+            ("forecast_wind_direction", wind.get("deg"), "degrees"),
+            ("forecast_cloud_cover", clouds.get("all"), "%"),
+            ("forecast_rain_3h", rain.get("3h"), "mm"),
+            ("forecast_snow_3h", snow.get("3h"), "mm"),
+        ]
+        for metric, value, unit in values:
+            if value is not None:
+                rows.append({
+                    "observed_at": str(entry.get("dt_txt") or observed_at),
+                    "metric": metric, "value": float(value), "unit": unit,
+                    "metadata": {"provider_timestamp": int(timestamp),
+                                 "weather": weather.get("description"),
+                                 "condition": weather.get("main"),
+                                 "city": (payload.get("city") or {}).get("name"),
+                                 "units": units, "source_product": "5_day_3_hour_forecast"},
+                })
+    return {"source": "OpenWeather Forecast", "rows": rows,
+            "metadata": {"returned_intervals": len(entries),
+                         "city": (payload.get("city") or {}).get("name"),
+                         "forecast_step": "3 hours"}}
