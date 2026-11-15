@@ -239,11 +239,19 @@ try:
     # Per-feed comparison helps distinguish coverage differences from changes in activity.
     if not raw.empty and "feed_label" in raw.columns:
         st.subheader("Satellite feed comparison")
-        feed_summary = raw.groupby("feed_label").agg(
-            Observations=("latitude", "size"),
-            Mean_FRP_MW=("frp", "mean") if "frp" in raw.columns else ("latitude", "size"),
-            High_confidence=("confidence", lambda values: values.astype(str).str.lower().isin(["h", "high"]).sum()) if "confidence" in raw.columns else ("latitude", "size"),
-        ).reset_index()
+        comparison_rows = []
+        for feed_label, group in raw.groupby("feed_label", dropna=False):
+            row = {
+                "Satellite feed": str(feed_label),
+                "Observations": int(len(group)),
+            }
+            if "frp" in group.columns:
+                row["Mean FRP (MW)"] = pd.to_numeric(group["frp"], errors="coerce").mean()
+            if "confidence" in group.columns:
+                confidence = group["confidence"].astype(str).str.strip().str.lower()
+                row["High-confidence observations"] = int(confidence.isin(["h", "high"]).sum())
+            comparison_rows.append(row)
+        feed_summary = pd.DataFrame(comparison_rows)
         st.dataframe(feed_summary, use_container_width=True, hide_index=True)
         st.caption("Feed totals are separate sensor observations. The same thermal event may be detected by more than one satellite; do not add feed counts as unique incidents.")
 
