@@ -156,6 +156,12 @@ OPIE documentation: https://opie.earth/documentation/
 
 Configure `SENTINEL_HUB_CLIENT_ID` and `SENTINEL_HUB_CLIENT_SECRET` in Streamlit Secrets to enable automatic Sentinel-2 RGB retrieval for registered asset coordinates. RED EYE obtains a short-lived OAuth token and requests a least-cloudy mosaic within a date window around each target date. The image-comparison page can retrieve both dates and run the deterministic comparison without manual uploads. Availability, quota and processing limits remain subject to the Sentinel Hub account. Authentication and retrieval are implemented in `redeye_sentinelhub.py`.
 
+## Intelligence desk and global collection
+
+The default Overview is an intelligence operations desk rather than a map-first landing page. It exposes a multi-asset collection sweep, provider-level run outcomes, the latest normalized intelligence feed, provider coverage, and a numeric signal explorer. Operators can select multiple registered assets and run the existing isolated connector pipeline across them. The map is available as a secondary panel with a dated NASA GIBS browse-imagery overlay.
+
+The sweep currently invokes the implemented Open-Meteo, OpenWeather (when configured), OpenStreetMap, Sentinel-2/Landsat catalogue, FRED, EIA, Alpha Vantage, NASA Earthdata CMR, Planet catalogue and AISstream connectors where applicable and configured. It persists successful normalized observations. It does not imply every credentialed service is fully integrated: OPIE currently has an authentication check only, and NASA EPIC provides full-disk planetary imagery rather than facility-resolution observations. NASA GIBS provides browse tiles for visual context, not source rasters for measurement.
+
 ## Operations dashboard and asset intelligence
 
 The Overview workspace provides a global asset map, collection-health indicators, operational inventory, recent collection activity, sector coverage and a direct drill-down into an asset profile.
