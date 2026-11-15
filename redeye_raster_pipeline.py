@@ -52,7 +52,7 @@ def collect_stac_pair(asset, previous_item, current_item, bbox, storage,
         raise ValueError("Selected STAC scenes are not registered to the same geospatial grid.")
     comparison = raster.compare_multispectral(previous, current, threshold=threshold)
     store = object_store or ObjectStore()
-    prefix = f"assets/{asset['id']}/earth-search"
+    prefix = f"assets/{asset['id']}/earth-search/{current_item.get('collection') or 'unknown'}"
     previous_date = previous["metadata"].get("acquisition_timestamp") or previous["metadata"].get("scene_id")
     current_date = current["metadata"].get("acquisition_timestamp") or current["metadata"].get("scene_id")
     previous_ref = store.put_bytes(raster.geotiff_bytes(previous),
@@ -69,7 +69,7 @@ def collect_stac_pair(asset, previous_item, current_item, bbox, storage,
     report_ref = store.put_bytes(json.dumps(payload, indent=2, default=str).encode(),
         f"{prefix}/{current['metadata']['scene_id']}-change-report.json", "application/json")
     stored = storage.save_raster_product(
-        asset["id"], "sentinel2_stac_multispectral_change",
+        asset["id"], ("landsat_stac_multispectral_change" if "landsat" in str(current_item.get("collection") or "").lower() else "sentinel2_stac_multispectral_change"),
         str(current_date), str(previous_date), report_ref, payload,
     )
     observed_at = str(current_date)
