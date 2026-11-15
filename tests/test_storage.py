@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import storage
+import redeye_storage as storage
 
 
 class StorageTests(unittest.TestCase):
