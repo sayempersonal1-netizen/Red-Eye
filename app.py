@@ -239,18 +239,53 @@ if page == "Global overview":
     feed_col, health_col = st.columns([1.7, 1], gap="large")
     with feed_col:
         st.subheader("Latest intelligence feed")
-        if external_records:
+        if external_records or scenes or raster_products or open_alerts:
             feed_rows = []
-            for item in sorted(external_records, key=lambda x: str(x.get("observed_at") or ""), reverse=True)[:100]:
+            for item in external_records:
                 feed_rows.append({
                     "Observed (UTC)": item.get("observed_at"),
                     "Asset": item.get("asset_name") or item.get("asset_id"),
                     "Provider": item.get("source"),
+                    "Record type": "Provider observation",
                     "Signal": item.get("metric"),
                     "Value": item.get("value"),
                     "Unit": item.get("unit"),
+                    "Reference": (item.get("metadata") or {}).get("source_url", ""),
                 })
-            feed_df = pd.DataFrame(feed_rows)
+            for item in scenes:
+                feed_rows.append({
+                    "Observed (UTC)": item.get("acquired_at"),
+                    "Asset": item.get("asset_name") or item.get("asset_id"),
+                    "Provider": item.get("collection") or "Satellite catalogue",
+                    "Record type": "Satellite scene",
+                    "Signal": "scene_cloud_cover",
+                    "Value": item.get("cloud_cover"),
+                    "Unit": "% cloud cover",
+                    "Reference": item.get("item_url", ""),
+                })
+            for item in raster_products:
+                feed_rows.append({
+                    "Observed (UTC)": item.get("observed_at"),
+                    "Asset": item.get("asset_name") or item.get("asset_id"),
+                    "Provider": "RED EYE raster engine",
+                    "Record type": "Raster analysis",
+                    "Signal": item.get("product_type"),
+                    "Value": None,
+                    "Unit": "stored analysis product",
+                    "Reference": item.get("id", ""),
+                })
+            for item in open_alerts:
+                feed_rows.append({
+                    "Observed (UTC)": item.get("created_at"),
+                    "Asset": item.get("asset_name") or item.get("asset_id"),
+                    "Provider": "RED EYE anomaly screening",
+                    "Record type": "Candidate alert",
+                    "Signal": item.get("metric"),
+                    "Value": item.get("latest_value"),
+                    "Unit": item.get("unit", ""),
+                    "Reference": item.get("id", ""),
+                })
+            feed_df = pd.DataFrame(feed_rows).sort_values("Observed (UTC)", ascending=False, na_position="last").head(250)
             provider_values = sorted(feed_df["Provider"].dropna().unique().tolist())
             selected_providers = st.multiselect("Filter intelligence providers", provider_values, default=provider_values, key="overview_feed_providers")
             visible_feed = feed_df[feed_df["Provider"].isin(selected_providers)]
