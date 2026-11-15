@@ -23,11 +23,11 @@ storage.seed_starter_assets()
 
 st.markdown("""
 <style>
-:root {--re-ink:#07111d;--re-panel:#0d1a28;--re-panel-2:#122235;--re-line:#24384a;--re-muted:#91a5b8;--re-text:#e8f0f6;--re-accent:#b8e35a;--re-cyan:#62d4d0}
-.stApp {background:radial-gradient(ellipse at 82% 0%,rgba(42,91,111,.16),transparent 38%),linear-gradient(180deg,#07111d 0%,#081522 100%);color:var(--re-text)}
-.block-container {padding-top:1.45rem;padding-bottom:3rem;max-width:1740px}
+:root {--re-ink:#080d17;--re-panel:#101a2b;--re-panel-2:#17243a;--re-line:#293a52;--re-muted:#9aabc0;--re-text:#edf3fb;--re-accent:#c6f36a;--re-cyan:#73dce4}
+.stApp {background:radial-gradient(ellipse at 78% -8%,rgba(76,117,166,.22),transparent 42%),radial-gradient(ellipse at 8% 30%,rgba(31,76,91,.12),transparent 34%),#080d17;color:var(--re-text)}
+.block-container {padding-top:1.8rem;padding-bottom:3.5rem;max-width:1840px}
 [data-testid="stHeader"] {background:rgba(7,17,29,.82)}
-[data-testid="stMetric"] {background:linear-gradient(145deg,#102235,#0b1927);border:1px solid var(--re-line);padding:17px 18px;border-radius:11px;box-shadow:0 8px 26px rgba(0,0,0,.12)}
+[data-testid="stMetric"] {background:linear-gradient(145deg,rgba(23,36,58,.96),rgba(13,23,39,.96));border:1px solid var(--re-line);padding:20px 21px;border-radius:15px;box-shadow:0 12px 32px rgba(0,0,0,.18)}
 [data-testid="stMetricLabel"] {color:var(--re-muted);font-size:.72rem;letter-spacing:.11em;text-transform:uppercase}
 div[data-testid="stMetricValue"] {font-size:1.72rem;font-weight:680;color:#f3f7fa;letter-spacing:-.035em}
 div[data-testid="stMetricDelta"] {font-size:.78rem}
@@ -35,16 +35,16 @@ section[data-testid="stSidebar"] {background:#081522;border-right:1px solid #1e3
 section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {color:#9bb0c2}
 section[data-testid="stSidebar"] [data-testid="stRadio"] label {padding:.32rem .2rem}
 h1,h2,h3 {letter-spacing:-.035em;color:#f0f5f8}
-h1 {font-size:2.15rem!important;font-weight:720!important}
-h2 {font-size:1.42rem!important;font-weight:680!important}
+h1 {font-size:2.35rem!important;font-weight:760!important;letter-spacing:-.055em!important}
+h2 {font-size:1.5rem!important;font-weight:700!important}
 h3 {font-size:1.08rem!important;font-weight:650!important}
 [data-testid="stDataFrame"] {border:1px solid var(--re-line);border-radius:10px;overflow:hidden}
 [data-testid="stPlotlyChart"],[data-testid="stVegaLiteChart"] {background:#0c1a28;border:1px solid var(--re-line);border-radius:11px;padding:8px}
 div.stButton > button[kind="primary"] {background:var(--re-accent);border:1px solid var(--re-accent);color:#14200b;font-weight:750;letter-spacing:.01em}
-div.stButton > button {border-radius:8px;min-height:2.55rem;border-color:#30465a}
-div.stButton > button:hover {border-color:var(--re-cyan);color:#f4fbff}
+div.stButton > button {border-radius:11px;min-height:2.8rem;border:1px solid #344761;background:linear-gradient(145deg,#17263b,#111d30);font-weight:620;transition:all .16s ease}
+div.stButton > button:hover {border-color:var(--re-cyan);color:#f4fbff;background:#1a2d45;transform:translateY(-1px)}
 div[data-testid="stAlert"] {border-radius:10px;border:1px solid var(--re-line)}
-div[data-testid="stExpander"] {border:1px solid var(--re-line);border-radius:10px;background:rgba(12,26,40,.52)}
+div[data-testid="stExpander"] {border:1px solid var(--re-line);border-radius:13px;background:rgba(16,26,43,.72)}
 div[data-testid="stTabs"] button {font-weight:650}
 hr {border-color:#203448}
 small,.stCaption {color:var(--re-muted)}
@@ -170,7 +170,7 @@ if page == "Global overview":
     latest_raster = max((str(x.get("observed_at") or "") for x in raster_products), default="")
     evidence_total = len(observations) + len(external_records)
 
-    st.title("Operations overview")
+    st.title("Global intelligence command")
     st.caption("GLOBAL ASSET MONITORING  /  EVIDENCE COVERAGE  /  CHANGE INTELLIGENCE")
     metrics = st.columns(5)
     metrics[0].metric("Tracked assets", f"{len(assets):,}")
@@ -179,8 +179,43 @@ if page == "Global overview":
     metrics[3].metric("Measurements", f"{len(external_records):,}")
     metrics[4].metric("Raster analyses", f"{len(raster_products):,}")
 
+    st.markdown("### Intelligence workspaces")
+    st.caption("Open the actual intelligence products directly. These are not setup steps.")
+    quick = st.columns(4, gap="medium")
+    quick_items = [
+        ("Portfolio intelligence", "All sectors · cross-asset signals", "Intelligence", "Portfolio intelligence"),
+        ("Satellite change analysis", "Expansion · contraction · land-use change", "Monitor", "Satellite intelligence"),
+        ("Global event intelligence", "Evidence feed · alerts · emerging changes", "Intelligence", "Evidence & observations"),
+        ("Intelligence search & reports", "Investigate findings · export briefings", "Intelligence", "Intelligence reports"),
+    ]
+    for column, item in zip(quick, quick_items):
+        with column:
+            st.markdown(f"**{item[0]}**")
+            st.caption(item[1])
+            if st.button("Open workspace →", key="quick_" + item[3], use_container_width=True):
+                st.session_state["requested_workspace"] = item[2]
+                st.session_state["requested_section"] = item[3]
+                st.rerun()
+
+    worker_status = storage.get_worker_status()
     st.divider()
-    st.subheader("Global intelligence collection")
+    st.subheader("Autonomous monitoring engine")
+    if worker_status and worker_status.get("heartbeat_at"):
+        heartbeat = pd.to_datetime(worker_status["heartbeat_at"], utc=True, errors="coerce")
+        age_hours = ((pd.Timestamp.now(tz="UTC") - heartbeat).total_seconds() / 3600) if not pd.isna(heartbeat) else None
+        if age_hours is not None and age_hours <= 36 and worker_status.get("status") == "running":
+            st.success(f"Background worker online · last heartbeat {heartbeat.strftime('%Y-%m-%d %H:%M UTC')}")
+        else:
+            st.warning(f"Background worker heartbeat is stale · last seen {worker_status.get('heartbeat_at')}. Scheduled collection is not currently confirmed active.")
+        st.caption(f"Last cross-source collection: {worker_status.get('last_collection_at') or 'Not recorded'} · Last satellite raster cycle: {worker_status.get('last_raster_at') or 'Not recorded'}")
+    else:
+        st.error("Background worker not detected. The web dashboard is running, but scheduled collection is not active in this deployment.")
+        st.caption("The repository includes a separate scheduled worker. It must run continuously alongside the app with shared persistent database and secrets; opening this dashboard or pressing a button is not autonomous monitoring.")
+
+    st.divider()
+    st.subheader("On-demand collection")
+    st.caption("This is a manual catch-up action, not the autonomous monitoring engine. Once the background worker is deployed, it should collect and screen assets on its own schedule.")
+
     st.caption("Run the configured connectors against registered assets. Successful provider records are saved with timestamps and source metadata; each provider is isolated so one failure does not stop the rest.")
     if assets:
         asset_labels = [asset_label(item) for item in assets]
