@@ -39,9 +39,12 @@ def screen_all_assets(assets=None):
     return created
 
 
-def run_cycle(lookback_days=30):
+def run_cycle(lookback_days=30, asset_ids=None):
     storage.init_db()
     assets = storage.list_assets()
+    if asset_ids is not None:
+        selected = {str(value) for value in asset_ids}
+        assets = [asset for asset in assets if str(asset.get("id")) in selected]
     results = []
     for asset in assets:
         try:
@@ -144,13 +147,16 @@ def collect_public_stac_asset(asset, store):
     }
 
 
-def run_raster_cycle():
+def run_raster_cycle(asset_ids=None):
     """Acquire current/reference multispectral scenes and persist change products."""
     import redeye_raster_pipeline as raster_pipeline
     from redeye_object_store import ObjectStore
 
     storage.init_db()
     assets = storage.list_assets()
+    if asset_ids is not None:
+        selected = {str(value) for value in asset_ids}
+        assets = [asset for asset in assets if str(asset.get("id")) in selected]
     results = []
     store = ObjectStore()
     hub_configured = bool(
@@ -226,6 +232,11 @@ def main():
         import redeye_global
         result = redeye_global.run_global_cycle()
         LOG.info("Global discovery cycle complete: %s", result.get("results"))
+        promoted_ids = result.get("promoted_asset_ids") or []
+        if promoted_ids:
+            # Newly qualified sites enter cross-source and satellite analysis immediately.
+            result["new_target_collection"] = run_cycle(asset_ids=promoted_ids)
+            result["new_target_raster"] = run_raster_cycle(asset_ids=promoted_ids)
         storage.update_worker_status("running", detail="Global discovery and asset monitoring active")
         return result
     scheduler.add_job(run_global_discovery, "interval", minutes=global_interval,
