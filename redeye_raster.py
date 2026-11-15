@@ -164,7 +164,16 @@ def fetch_stac_scene(item, bbox, width=1024, height=1024):
         if is_landsat or qa_key == "qa_pixel":
             qa_values = np.nan_to_num(qa, nan=0).astype(np.uint16)
             invalid_bits = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5)
-            valid &= (qa_values & invalid_bits) == 0
+            high_confidence_bits = (
+                (qa_values & (3 << 8)) >= (2 << 8)
+            ) | (
+                (qa_values & (3 << 10)) >= (2 << 10)
+            ) | (
+                (qa_values & (3 << 12)) >= (2 << 12)
+            ) | (
+                (qa_values & (3 << 14)) >= (2 << 14)
+            )
+            valid &= ((qa_values & invalid_bits) == 0) & ~high_confidence_bits
         else:
             valid &= np.isin(qa.astype(np.uint8), [4, 5, 6])
     scl = qa if qa_href else np.zeros((grid["height"], grid["width"]), dtype=np.float32)
