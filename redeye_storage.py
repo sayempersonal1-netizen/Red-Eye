@@ -2,12 +2,14 @@
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
 DB_PATH = os.getenv("REDEYE_DB_PATH", str(Path("data") / "redeye.db"))
 
 
+@contextmanager
 def connect():
     path = Path(DB_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -15,7 +17,14 @@ def connect():
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA journal_mode = WAL")
-    return connection
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def init_db():
@@ -118,7 +127,7 @@ def save_scenes(asset_id, items):
             thumb = (assets.get("thumbnail") or {}).get("href", "")
             if not thumb:
                 thumb = (assets.get("rendered_preview") or {}).get("href", "")
-            item_url = item.get("self") or item.get("links", [{}])[0].get("href", "")
+            item_url = next((link.get("href", "") for link in item.get("links", []) if link.get("rel") == "self"), "")
             if not item_url:
                 item_url = f"https://earth-search.aws.element84.com/v1/collections/{item.get('collection','sentinel-2-l2a')}/items/{item.get('id','')}"
             acquired = props.get("datetime") or props.get("start_datetime") or ""
