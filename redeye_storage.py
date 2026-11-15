@@ -177,6 +177,52 @@ def list_scenes(asset_id=None, limit=500):
     with connect() as db:
         return [dict(row) for row in db.execute(query, params)]
 
+def save_external_observations(asset_id, source, rows):
+    """Idempotently persist normalized provider observations for one asset."""
+    saved = 0
+    with connect() as db:
+        for row in rows:
+            try:
+                value = float(row["value"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not row.get("observed_at") or not row.get("metric"):
+                continue
+            metadata = json.dumps(row.get("metadata") or {}, sort_keys=True, default=str)
+            db.execute(
+                """INSERT INTO external_observations
+                (id,asset_id,source,observed_at,metric,value,unit,metadata_json)
+                VALUES (?,?,?,?,?,?,?,?)
+                ON CONFLICT(asset_id,source,observed_at,metric,metadata_json)
+                DO UPDATE SET value=excluded.value, unit=excluded.unit""",
+                (str(uuid4()), asset_id, source, str(row["observed_at"]),
+                 str(row["metric"]), value, str(row.get("unit") or ""), metadata),
+            )
+            saved += 1
+    return saved
+
+
+def list_external_observations(asset_id=None, source=None, limit=1000):
+    query = """SELECT e.*, a.name AS asset_name FROM external_observations e
+               JOIN assets a ON a.id=e.asset_id"""
+    clauses, params = [], []
+    if asset_id:
+        clauses.append("e.asset_id=?")
+        params.append(asset_id)
+    if source:
+        clauses.append("e.source=?")
+        params.append(source)
+    if clauses:
+        query += " WHERE " + " AND ".join(clauses)
+    query += " ORDER BY e.observed_at DESC, e.ingested_at DESC LIMIT ?"
+    params.append(int(limit))
+    with connect() as db:
+        rows = [dict(row) for row in db.execute(query, params)]
+    for row in rows:
+        row["metadata"] = json.loads(row.pop("metadata_json") or "{}")
+    return rows
+
+
 def seed_starter_assets():
     """Add a curated, deduplicated starter set of globally significant monitoring sites."""
     starter_assets = [
