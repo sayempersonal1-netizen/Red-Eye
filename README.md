@@ -16,6 +16,7 @@ RED EYE is a global intelligence platform in development for observing businesse
 - Scene metadata, thumbnails when provided, direct source asset links and side-by-side visual preview comparison.
 - Persisted satellite scene catalogue linked to each monitored asset.
 - Evidence log with source, date, finding, confidence and reference URL.
+- Cross-source ingestion for Open-Meteo historical weather, OpenStreetMap mapped infrastructure, FRED economic series, EIA electricity statistics and bounded live AISstream vessel snapshots when configured.
 - CSV exports for assets, satellite scenes and evidence records.
 - Sector coverage across energy, retail, maritime, mining, agriculture, manufacturing, logistics and infrastructure.
 
@@ -33,7 +34,7 @@ streamlit run app.py
 
 No API key is required for the current public Sentinel-2 catalogue search.
 
-## Data source
+## Cross-source data ingestion\n\nThe Cross-source data page can retrieve historical Open-Meteo reanalysis (no key), nearby mapped features through OpenStreetMap Overpass (no key), FRED economic observations, EIA monthly electricity data and short AISstream live vessel snapshots when the relevant credentials are configured. Records are normalized and stored against the selected asset with provider, observation time, metric, value, units and metadata. FRED/EIA observations are macro or jurisdiction-level context and are not represented as facility-specific measurements. AISstream snapshots are bounded live samples, not a complete historical vessel archive. OSM features depend on community mapping completeness.\n\n## Data source
 
 - **Element 84 Earth Search STAC API:** `https://earth-search.aws.element84.com/v1`
 - **Collection:** `sentinel-2-l2a`
