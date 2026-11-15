@@ -137,7 +137,7 @@ with st.sidebar:
         section = st.selectbox("Monitoring tools", monitor_options, key="monitor_nav", label_visibility="collapsed")
         page = section
     else:
-        intelligence_options = ["Evidence & observations", "Cross-source data", "Intelligence reports", "Alert centre", "API & integrations"]
+        intelligence_options = ["Evidence & observations", "Cross-source data", "Oil market intelligence", "Intelligence reports", "Alert centre", "API & integrations"]
         if requested_section in intelligence_options:
             st.session_state["intelligence_nav"] = requested_section
         section = st.selectbox("Intelligence tools", intelligence_options, key="intelligence_nav", label_visibility="collapsed")
@@ -1682,6 +1682,168 @@ elif page == "Alert centre":
                 st.rerun()
     else:
         st.info("No alerts match this filter. Generate an intelligence report after enough observations have accumulated.")
+
+elif page == "Oil market intelligence":
+    import redeye_data as market_data
+    import redeye_oil_intelligence as oil_engine
+
+    st.subheader("Oil market intelligence")
+    st.caption("WTI · Brent · benchmark spreads · historical momentum · source coverage")
+    st.write("A live-refreshable market evidence workspace. Prices and historical observations are collected from your configured providers; physical supply conditions are not inferred from prices alone.")
+
+    alpha_keys = secrets_manager.get_secret_values("ALPHAVANTAGE_API_KEY")
+    fred_keys = secrets_manager.get_secret_values("FRED_API_KEY")
+    eia_keys = secrets_manager.get_secret_values("EIA_API_KEY")
+    oil_assets = [a for a in assets if "oil" in str(a.get("sector", "")).lower()
+                  or "energy" in str(a.get("sector", "")).lower()
+                  or any(term in str(a.get("asset_type", "")).lower()
+                         for term in ("refinery", "oil", "fuel", "lng"))]
+    st.caption(
+        f"Provider readiness · Alpha Vantage: {'configured' if alpha_keys else 'missing'} · "
+        f"FRED: {'configured' if fred_keys else 'missing'} · "
+        f"EIA: {'configured' if eia_keys else 'not configured'}"
+    )
+    if not alpha_keys and not fred_keys:
+        st.warning("Configure ALPHAVANTAGE_API_KEY or FRED_API_KEY in Streamlit Secrets to retrieve oil-price history.")
+    collect_col, storage_col = st.columns([1, 2])
+    with collect_col:
+        refresh_market = st.button("Retrieve latest + historical data", type="primary",
+                                   use_container_width=True, disabled=not (alpha_keys or fred_keys))
+    with storage_col:
+        st.caption("Refresh performs provider requests now. Historical series are retained against an oil/energy asset when one is registered.")
+
+    if refresh_market:
+        status = []
+        wti_rows, brent_rows = [], []
+        with st.spinner("Retrieving benchmark price histories…"):
+            if alpha_keys:
+                for symbol, target in (("WTI", "wti"), ("BRENT", "brent")):
+                    try:
+                        result, slot = try_provider_credentials(
+                            alpha_keys,
+                            lambda key, sym=symbol: market_data.fetch_alpha_vantage_commodity(
+                                key, function=sym, interval="daily"
+                            ),
+                        )
+                        if target == "wti":
+                            wti_rows = result["rows"]
+                        else:
+                            brent_rows = result["rows"]
+                        status.append({"Provider": f"Alpha Vantage {symbol}", "Status": "Success",
+                                       "Observations": len(result["rows"]), "Credential slot": slot})
+                    except Exception as exc:
+                        status.append({"Provider": f"Alpha Vantage {symbol}", "Status": "Unavailable",
+                                       "Observations": 0, "Detail": f"{type(exc).__name__}: {exc}"})
+            if fred_keys:
+                for series_id, target in (("DCOILWTICO", "wti"), ("DCOILBRENTEU", "brent")):
+                    try:
+                        result, slot = try_provider_credentials(
+                            fred_keys,
+                            lambda key, sid=series_id: market_data.fetch_fred_observations(
+                                key, series_id=sid
+                            ),
+                        )
+                        if target == "wti":
+                            wti_rows.extend(result["rows"])
+                        else:
+                            brent_rows.extend(result["rows"])
+                        status.append({"Provider": f"FRED {series_id}", "Status": "Success",
+                                       "Observations": len(result["rows"]), "Credential slot": slot})
+                    except Exception as exc:
+                        status.append({"Provider": f"FRED {series_id}", "Status": "Unavailable",
+                                       "Observations": 0, "Detail": f"{type(exc).__name__}: {exc}"})
+            if eia_keys:
+                for series_id in ("PET.RWTC.D", "PET.RBRTE.D"):
+                    try:
+                        result, slot = try_provider_credentials(
+                            eia_keys,
+                            lambda key, sid=series_id: market_data.fetch_eia_series(
+                                key, series_id=sid, length=5000
+                            ),
+                        )
+                        if series_id.endswith("RWTC.D"):
+                            wti_rows.extend(result["rows"])
+                        else:
+                            brent_rows.extend(result["rows"])
+                        status.append({"Provider": f"EIA {series_id}", "Status": "Success",
+                                       "Observations": len(result["rows"]), "Credential slot": slot})
+                    except Exception as exc:
+                        status.append({"Provider": f"EIA {series_id}", "Status": "Unavailable",
+                                       "Observations": 0, "Detail": f"{type(exc).__name__}: {exc}"})
+
+        brief = oil_engine.build_oil_market_brief(wti_rows, brent_rows)
+        st.session_state["oil_market_brief"] = brief
+        st.session_state["oil_market_status"] = status
+        st.session_state["oil_market_wti_rows"] = wti_rows
+        st.session_state["oil_market_brent_rows"] = brent_rows
+        if oil_assets:
+            target_asset = oil_assets[0]
+            saved = 0
+            for source_name, rows in (
+                ("Oil market price history · WTI", wti_rows),
+                ("Oil market price history · Brent", brent_rows),
+            ):
+                saved += storage.save_external_observations(target_asset["id"], source_name, rows)
+            st.session_state["oil_market_saved"] = saved
+            st.session_state["oil_market_saved_asset"] = target_asset["name"]
+        else:
+            st.session_state["oil_market_saved"] = 0
+            st.session_state["oil_market_saved_asset"] = None
+
+    brief = st.session_state.get("oil_market_brief")
+    if brief:
+        status_rows = st.session_state.get("oil_market_status", [])
+        if status_rows:
+            st.markdown("### Provider retrieval")
+            st.dataframe(pd.DataFrame(status_rows), use_container_width=True, hide_index=True)
+        wti, brent = brief["wti"], brief["brent"]
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Latest WTI", f"{wti['latest']:.2f}" if wti["latest"] is not None else "—",
+                  f"{wti['change_7']:+.2f}% · 7 obs" if wti["change_7"] is not None else None)
+        k2.metric("Latest Brent", f"{brent['latest']:.2f}" if brent["latest"] is not None else "—",
+                  f"{brent['change_7']:+.2f}% · 7 obs" if brent["change_7"] is not None else None)
+        k3.metric("Brent − WTI", f"{brief['brent_minus_wti']:.2f}" if brief["brent_minus_wti"] is not None else "—")
+        k4.metric("Saved observations", str(st.session_state.get("oil_market_saved", 0)))
+        st.markdown("### Benchmark history")
+        chart_frames = []
+        for label, series in (("WTI", wti), ("Brent", brent)):
+            if series["points"]:
+                frame = pd.DataFrame(series["points"]).rename(columns={"date": "Date", "value": label})
+                frame["Date"] = pd.to_datetime(frame["Date"], errors="coerce")
+                chart_frames.append(frame.set_index("Date")[[label]])
+        if chart_frames:
+            chart = pd.concat(chart_frames, axis=1).sort_index()
+            st.line_chart(chart, height=360, use_container_width=True)
+        else:
+            st.info("No valid benchmark observations were returned. Check provider status and API plan limits.")
+        a, b = st.columns(2)
+        with a:
+            st.markdown("### WTI signal")
+            st.write(f"**{wti['momentum']}**")
+            st.caption(f"{wti['count']:,} observations · latest date {wti.get('latest_date', 'unavailable')} · 30-observation change {wti['change_30']:+.2f}%" if wti["change_30"] is not None else f"{wti['count']:,} observations · history too short for a 30-observation comparison")
+        with b:
+            st.markdown("### Brent signal")
+            st.write(f"**{brent['momentum']}**")
+            st.caption(f"{brent['count']:,} observations · latest date {brent.get('latest_date', 'unavailable')} · 30-observation change {brent['change_30']:+.2f}%" if brent["change_30"] is not None else f"{brent['count']:,} observations · history too short for a 30-observation comparison")
+        st.markdown("### Current interpretation")
+        st.info(brief["price_signal"])
+        st.warning(brief["physical_market_assessment"])
+        st.markdown("### What is missing before a genuine supply/demand outlook")
+        st.write("Weekly crude and product inventories · Cushing stocks · production · imports/exports · refinery utilisation · futures term structure · tanker-flow history.")
+        st.caption("Last retrieval: " + brief["generated_at"] + " · All price signals are descriptive, not trading advice or validated forecasts.")
+        with st.expander("Methodology and limitations"):
+            for item in brief["limitations"]:
+                st.write("• " + item)
+            st.write("7- and 30-observation changes use the available ordered observations. They are not guaranteed to represent exactly 7 or 30 calendar days.")
+        if st.session_state.get("oil_market_saved_asset"):
+            st.caption(f"Historical observations stored against {st.session_state['oil_market_saved_asset']}.")
+        st.download_button(
+            "Export oil market brief (JSON)",
+            json.dumps(brief, indent=2, ensure_ascii=False, default=str).encode("utf-8"),
+            "red-eye-oil-market-brief.json", "application/json",
+        )
+    else:
+        st.info("No market retrieval has been run in this session yet. Use the retrieval control above to populate the workspace.")
 
 elif page == "Intelligence reports":
     import redeye_intelligence as intelligence
