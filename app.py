@@ -1,4 +1,3 @@
-import json
 from datetime import date, timedelta
 
 import folium
@@ -128,9 +127,9 @@ if page == "Global overview":
 elif page == "Asset registry":
     st.subheader("Asset registry")
     st.write("Create a structured watchlist of facilities and locations RED EYE should analyze. Registration does not imply that live monitoring is active.")
+    sector = st.selectbox("Sector", SECTORS, key="asset_sector")
     with st.form("asset_form", clear_on_submit=True):
         name = st.text_input("Asset / facility name", placeholder="e.g. Port of Rotterdam")
-        sector = st.selectbox("Sector", SECTORS)
         asset_type = st.selectbox("Asset type", ASSET_TYPES[sector])
         location = st.text_input("Location", placeholder="City, region, country")
         a, b = st.columns(2)
