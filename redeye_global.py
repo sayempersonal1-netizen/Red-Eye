@@ -359,6 +359,11 @@ def run_global_cycle(force=False):
     completed = _now().isoformat()
     storage.set_global_scan_state("global_last_cycle", completed)
     storage.set_global_scan_state("last_provider_results", json.dumps(results, default=str))
+    promoted_asset_ids = []
+    for provider_result in results:
+        promoted_asset_ids.extend(provider_result.get("promoted_asset_ids") or [])
     return {"run_at": completed, "results": results,
+            "promoted_asset_ids": promoted_asset_ids,
+            "auto_promoted": len(promoted_asset_ids),
             "discovered_entities": len(storage.list_global_discoveries(limit=100000)),
             "global_observations": len(storage.list_global_observations(limit=100000))}
