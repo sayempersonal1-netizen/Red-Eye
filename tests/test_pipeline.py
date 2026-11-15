@@ -20,19 +20,27 @@ class PipelineTests(unittest.TestCase):
     def test_sector_specific_market_benchmarks(self):
         self.assertEqual(
             redeye_pipeline._market_context_for_asset({"sector": "Mining & raw materials"}),
-            {"fred": False, "eia": False, "alpha": "COPPER"},
+            {"fred": "INDPRO", "eia": False, "alpha": "COPPER"},
         )
         self.assertEqual(
             redeye_pipeline._market_context_for_asset({"sector": "Agriculture & food"}),
-            {"fred": False, "eia": False, "alpha": "WHEAT"},
+            {"fred": "CPIAUCSL", "eia": False, "alpha": "WHEAT"},
         )
         self.assertEqual(
             redeye_pipeline._market_context_for_asset({"sector": "Oil & energy"}),
-            {"fred": True, "eia": True, "alpha": "WTI"},
+            {"fred": "DCOILWTICO", "eia": True, "alpha": "WTI"},
         )
         self.assertEqual(
             redeye_pipeline._market_context_for_asset({"sector": "Commercial & retail"}),
-            {"fred": False, "eia": False, "alpha": None},
+            {"fred": "RSAFS", "eia": False, "alpha": None},
+        )
+        self.assertEqual(
+            redeye_pipeline._market_context_for_asset({"sector": "Manufacturing & industry"}),
+            {"fred": "INDPRO", "eia": False, "alpha": "ALUMINUM"},
+        )
+        self.assertEqual(
+            redeye_pipeline._market_context_for_asset({"asset_type": "Seaport"}),
+            {"fred": "DCOILWTICO", "eia": True, "alpha": "WTI"},
         )
 
     def test_key_failover_uses_second_key(self):
