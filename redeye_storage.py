@@ -10,6 +10,16 @@ DB_PATH = os.getenv("REDEYE_DB_PATH", str(Path("data") / "redeye.db"))
 DATABASE_URL = os.getenv("DATABASE_URL") or os.getenv("REDEYE_DATABASE_URL")
 
 
+def _database_url():
+    if DATABASE_URL:
+        return DATABASE_URL
+    try:
+        import streamlit as st
+        return st.secrets.get("DATABASE_URL") or st.secrets.get("REDEYE_DATABASE_URL")
+    except Exception:
+        return None
+
+
 class _PostgresConnection:
     """Small SQLite-compatible SQL facade for the existing parameterized storage methods."""
     def __init__(self, connection):
@@ -92,13 +102,14 @@ class _PostgresConnection:
 
 @contextmanager
 def connect():
-    if DATABASE_URL:
+    database_url = _database_url()
+    if database_url:
         try:
             import psycopg
             from psycopg.rows import dict_row
         except ImportError as exc:
             raise RuntimeError("DATABASE_URL requires psycopg[binary]. Install project requirements.") from exc
-        connection = psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=15)
+        connection = psycopg.connect(database_url, row_factory=dict_row, connect_timeout=15)
         adapter = _PostgresConnection(connection)
         try:
             yield adapter
@@ -211,7 +222,7 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_raster_products_asset_date
             ON raster_products(asset_id, observed_at);
         """)
-        if DATABASE_URL:
+        if _database_url():
             db.execute("CREATE EXTENSION IF NOT EXISTS postgis")
             db.execute("ALTER TABLE assets ADD COLUMN IF NOT EXISTS geom geometry(Point,4326)")
             db.execute("""UPDATE assets SET geom=ST_SetSRID(ST_MakePoint(longitude,latitude),4326)
