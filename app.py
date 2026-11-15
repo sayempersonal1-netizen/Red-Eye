@@ -23,9 +23,22 @@ storage.seed_starter_assets()
 
 st.markdown("""
 <style>
-.block-container {padding-top:1.2rem;padding-bottom:2rem;max-width:1700px}
-[data-testid="stMetric"] {background:rgba(120,130,150,.08);padding:13px;border-radius:12px}
-div[data-testid="stMetricValue"] {font-size:1.65rem}
+.block-container {padding-top:1rem;padding-bottom:2.5rem;max-width:1900px}
+[data-testid="stMetric"] {background:#111b29;border:1px solid #26364a;padding:15px 16px;border-radius:8px}
+[data-testid="stMetricLabel"] {color:#9eafc2;font-size:.78rem;letter-spacing:.045em;text-transform:uppercase}
+div[data-testid="stMetricValue"] {font-size:1.55rem;font-weight:650;color:#edf4fb}
+div[data-testid="stMetricDelta"] {font-size:.78rem}
+section[data-testid="stSidebar"] {border-right:1px solid #26364a}
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {color:#9eafc2}
+h1,h2,h3 {letter-spacing:-.025em}
+h1 {font-size:2rem!important}
+h2 {font-size:1.35rem!important}
+h3 {font-size:1.05rem!important}
+[data-testid="stDataFrame"] {border:1px solid #26364a;border-radius:8px}
+div.stButton > button[kind="primary"] {background:#d97706;border-color:#d97706;color:#111827;font-weight:650}
+div.stButton > button {border-radius:6px}
+hr {border-color:#26364a}
+div[data-testid="stAlert"] {border-radius:7px}
 </style>
 """, unsafe_allow_html=True)
 
@@ -136,48 +149,126 @@ with st.sidebar:
     st.caption(f"{len(assets)} assets · {len(scenes)} scenes · {len(observations)} evidence records")
 
 if page == "Global overview":
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Registered assets", len(assets))
-    c2.metric("Sectors represented", len({a["sector"] for a in assets}))
-    c3.metric("Satellite scenes catalogued", len(scenes))
-    c4.metric("Evidence records", len(observations))
+    external_records = storage.list_external_observations(limit=5000)
+    alerts = storage.list_alerts(limit=1000)
+    raster_products = storage.list_raster_products(limit=500)
+    open_alerts = [item for item in alerts if str(item.get("status", "OPEN")).upper() == "OPEN"]
+    latest_external = max((str(x.get("observed_at") or "") for x in external_records), default="")
+    latest_scene = max((str(x.get("acquired_at") or "") for x in scenes), default="")
+    latest_raster = max((str(x.get("observed_at") or "") for x in raster_products), default="")
+    evidence_total = len(observations) + len(external_records)
 
-    st.subheader("Global asset coverage")
-    if assets:
-        left, right = st.columns([1.8, 1])
-        with left:
-            st_folium(render_asset_map(assets), use_container_width=True, height=570, returned_objects=[])
-        with right:
-            sector_counts = pd.Series([a["sector"] for a in assets]).value_counts()
-            st.markdown("**Assets by sector**")
-            st.dataframe(sector_counts.rename_axis("Sector").rename("Assets").reset_index(), use_container_width=True, hide_index=True)
-            st.markdown("**Recently catalogued satellite scenes**")
-            if scenes:
-                recent = pd.DataFrame(scenes)[["asset_name", "collection", "acquired_at", "cloud_cover"]].head(8)
-                st.dataframe(recent, use_container_width=True, hide_index=True)
-            else:
-                st.info("No scenes catalogued yet. Use Satellite intelligence to search a registered asset.")
-    else:
-        st.info("The asset registry is empty. Register a facility or location to start monitoring it.")
-        m = folium.Map(location=[20, 0], zoom_start=2, tiles="OpenStreetMap")
-        st_folium(m, use_container_width=True, height=430, returned_objects=[])
+    st.title("Operations overview")
+    st.caption("GLOBAL ASSET MONITORING  /  EVIDENCE COVERAGE  /  CHANGE INTELLIGENCE")
+    metrics = st.columns(5)
+    metrics[0].metric("Tracked assets", f"{len(assets):,}")
+    metrics[1].metric("Open alerts", f"{len(open_alerts):,}")
+    metrics[2].metric("Satellite scenes", f"{len(scenes):,}")
+    metrics[3].metric("Measurements", f"{len(external_records):,}")
+    metrics[4].metric("Raster analyses", f"{len(raster_products):,}")
 
-    st.subheader("Intelligence sectors")
-    sector_descriptions = [
-        ("Oil & energy", "Refineries, tank farms, terminals, LNG and power infrastructure"),
-        ("Commercial & retail", "Retail networks, malls, warehouses and fulfillment centers"),
-        ("Maritime & shipping", "Ports, container yards, vessels, shipyards and chokepoints"),
-        ("Mining & raw materials", "Mines, processing facilities, excavation and stockpiles"),
-        ("Agriculture & food", "Crop conditions, plantations, irrigation and grain facilities"),
-        ("Manufacturing & industry", "Factories, steel, cement, chemicals and semiconductor sites"),
-        ("Transportation & logistics", "Airports, rail yards, truck terminals and distribution hubs"),
-        ("Infrastructure & environment", "Dams, construction, land-use change and environmental conditions"),
-    ]
-    cols = st.columns(4)
-    for i, (name, description) in enumerate(sector_descriptions):
-        with cols[i % 4]:
-            st.markdown(f"**{name}**")
-            st.caption(description)
+    st.divider()
+    left, right = st.columns([1.65, 1], gap="large")
+    with left:
+        st.subheader("Global asset deployment")
+        if assets:
+            sectors_filter = st.multiselect("Filter map by sector", sorted({str(x.get("sector", "Unclassified")) for x in assets}), default=[], key="overview_sector_filter")
+            mapped = [x for x in assets if not sectors_filter or x.get("sector") in sectors_filter]
+            st.caption(f"Showing {len(mapped)} of {len(assets)} registered locations")
+            st_folium(render_asset_map(mapped), use_container_width=True, height=500, returned_objects=[])
+        else:
+            st.info("No assets registered. Add a site under Monitor → Asset registry.")
+    with right:
+        st.subheader("Collection and evidence health")
+        health = [
+            {"Data stream": "Satellite catalogue", "Latest record": latest_scene or "No scenes", "Records": len(scenes)},
+            {"Data stream": "Cross-source measurements", "Latest record": latest_external or "No measurements", "Records": len(external_records)},
+            {"Data stream": "Raster analysis", "Latest record": latest_raster or "No analyses", "Records": len(raster_products)},
+            {"Data stream": "Manual evidence", "Latest record": max((str(x.get("observed_at") or "") for x in observations), default="No evidence"), "Records": len(observations)},
+        ]
+        st.dataframe(pd.DataFrame(health), use_container_width=True, hide_index=True, height=205)
+        if not scenes:
+            st.warning("Satellite archive is empty. Search scenes or run the scheduled raster worker.")
+        if not external_records:
+            st.warning("No cross-source measurements stored. Collect data for priority assets.")
+        if open_alerts:
+            st.error(f"{len(open_alerts)} candidate alert(s) need analyst review.")
+        elif assets and evidence_total == 0:
+            st.info("Assets are registered, but no evidence has been collected.")
+
+    st.divider()
+    st.subheader("Analyst work queue")
+    q1, q2, q3 = st.columns(3)
+    with q1:
+        st.markdown("**Review candidate alerts**")
+        st.write(f"{len(open_alerts)} open")
+        st.caption("Statistical screening signals require independent verification.")
+        if st.button("Open alert centre", use_container_width=True):
+            st.session_state["overview_route"] = "Alert centre"
+            st.rerun()
+    with q2:
+        st.markdown("**Collect asset intelligence**")
+        st.write(f"{len(assets)} assets available")
+        st.caption("Retrieve satellite, weather, infrastructure and economic context.")
+        if st.button("Open cross-source collection", use_container_width=True):
+            st.session_state["overview_route"] = "Cross-source data"
+            st.rerun()
+    with q3:
+        st.markdown("**Build an evidence report**")
+        st.write(f"{evidence_total:,} records available")
+        st.caption("Review provenance, data quality and anomalies by asset.")
+        if st.button("Open intelligence reports", use_container_width=True):
+            st.session_state["overview_route"] = "Intelligence reports"
+            st.rerun()
+    route = st.session_state.pop("overview_route", None)
+    if route:
+        st.session_state["requested_workspace"] = "Intelligence"
+        st.session_state["requested_section"] = route
+        st.rerun()
+
+    st.divider()
+    tab_assets, tab_alerts, tab_activity, tab_sectors = st.tabs(["Asset register", "Open alerts", "Recent collection", "Sector coverage"])
+    with tab_assets:
+        if assets:
+            rows = []
+            for asset in assets:
+                aid = asset["id"]
+                rows.append({
+                    "Asset": asset["name"], "Sector": asset["sector"], "Type": asset["asset_type"],
+                    "Location": asset["location"], "Coordinates": f"{float(asset['latitude']):.4f}, {float(asset['longitude']):.4f}",
+                    "Scenes": sum(1 for x in scenes if x.get("asset_id") == aid),
+                    "Measurements": sum(1 for x in external_records if x.get("asset_id") == aid),
+                    "Open alerts": sum(1 for x in open_alerts if x.get("asset_id") == aid),
+                })
+            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+            st.download_button("Export operational inventory", pd.DataFrame(rows).to_csv(index=False).encode("utf-8"), "red-eye-operational-inventory.csv", "text/csv")
+        else:
+            st.info("Register assets to populate the inventory.")
+    with tab_alerts:
+        if open_alerts:
+            rows = [{"Asset": x.get("asset_name", x.get("asset_id", "Unknown")), "Severity": x.get("severity", "UNRATED"), "Metric": x.get("metric", ""), "Latest value": x.get("latest_value"), "Baseline median": x.get("baseline_median"), "Robust Z": x.get("robust_z_score"), "Detected": x.get("created_at", "")} for x in open_alerts]
+            st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+            st.caption("Candidate statistical deviations are not confirmed incidents.")
+        else:
+            st.success("No open candidate alerts.")
+    with tab_activity:
+        activity = []
+        for x in scenes[:100]:
+            activity.append({"Time": x.get("acquired_at"), "Asset": x.get("asset_name"), "Type": "Satellite scene", "Source": x.get("collection"), "Detail": f"Cloud {x.get('cloud_cover', 'unknown')}%"})
+        for x in external_records[:150]:
+            activity.append({"Time": x.get("observed_at"), "Asset": x.get("asset_name", x.get("asset_id")), "Type": "Measurement", "Source": x.get("source"), "Detail": f"{x.get('metric')}: {x.get('value')} {x.get('unit', '')}"})
+        if activity:
+            activity.sort(key=lambda x: str(x.get("Time") or ""), reverse=True)
+            st.dataframe(pd.DataFrame(activity[:30]), use_container_width=True, hide_index=True)
+        else:
+            st.info("No collection activity recorded yet.")
+    with tab_sectors:
+        if assets:
+            sector_data = pd.Series([x["sector"] for x in assets]).value_counts().rename_axis("Sector").rename("Assets").reset_index()
+            st.dataframe(sector_data, use_container_width=True, hide_index=True)
+            st.bar_chart(sector_data.set_index("Sector"))
+        else:
+            st.info("Sector coverage appears after assets are registered.")
 
 elif page == "Asset registry":
     st.subheader("Global asset registry")
