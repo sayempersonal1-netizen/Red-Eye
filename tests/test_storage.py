@@ -54,6 +54,26 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(storage.list_assets(), [])
         self.assertEqual(storage.list_observations(), [])
 
+    def test_scene_catalogue_is_linked_to_asset(self):
+        asset_id = storage.add_asset({
+            "name": "Test terminal", "sector": "Oil & energy",
+            "asset_type": "Oil storage terminal", "location": "Test Bay",
+            "latitude": 10, "longitude": 20,
+        })
+        item = {
+            "id": "scene-001",
+            "collection": "sentinel-2-l2a",
+            "properties": {"datetime": "2026-01-02T10:00:00Z", "eo:cloud_cover": 12.5},
+            "assets": {"thumbnail": {"href": "https://example.com/thumb.jpg"}},
+            "links": [{"rel": "self", "href": "https://example.com/item/scene-001"}],
+        }
+        saved = storage.save_scenes(asset_id, [item])
+        self.assertEqual(saved, ["scene-001"])
+        scenes = storage.list_scenes(asset_id)
+        self.assertEqual(len(scenes), 1)
+        self.assertEqual(scenes[0]["cloud_cover"], 12.5)
+        self.assertEqual(scenes[0]["item_url"], "https://example.com/item/scene-001")
+
 
 if __name__ == "__main__":
     unittest.main()
