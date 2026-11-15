@@ -131,7 +131,7 @@ with st.sidebar:
     if workspace == "Overview":
         page = "Global overview"
     elif workspace == "Monitor":
-        monitor_options = ["Asset registry", "Satellite intelligence", "Image comparison"]
+        monitor_options = ["Asset registry", "Asset intelligence", "Satellite intelligence", "Image comparison"]
         if requested_section in monitor_options:
             st.session_state["monitor_nav"] = requested_section
         section = st.selectbox("Monitoring tools", monitor_options, key="monitor_nav", label_visibility="collapsed")
@@ -230,6 +230,22 @@ if page == "Global overview":
         st.rerun()
 
     st.divider()
+    st.subheader("Open an asset intelligence profile")
+    if assets:
+        profile_asset_label = st.selectbox(
+            "Select a facility or location",
+            [asset_label(item) for item in assets],
+            key="overview_profile_asset",
+        )
+        if st.button("Open full asset profile", type="primary", key="overview_open_profile"):
+            st.session_state["requested_workspace"] = "Monitor"
+            st.session_state["requested_section"] = "Asset intelligence"
+            st.session_state["profile_asset_label"] = profile_asset_label
+            st.rerun()
+    else:
+        st.caption("Register a location to create its intelligence profile.")
+
+    st.divider()
     tab_assets, tab_alerts, tab_activity, tab_sectors = st.tabs(["Asset register", "Open alerts", "Recent collection", "Sector coverage"])
     with tab_assets:
         if assets:
@@ -314,6 +330,222 @@ elif page == "Asset registry":
                 st.rerun()
     else:
         st.info("No assets registered yet.")
+
+
+elif page == "Asset intelligence":
+    st.subheader("Asset intelligence workspace")
+    st.caption("A consolidated, source-linked record of what RED EYE has collected for one monitored location.")
+    if not assets:
+        st.info("Register an asset first. Its profile will appear here.")
+    else:
+        labels = [asset_label(item) for item in assets]
+        preferred = st.session_state.get("profile_asset_label")
+        default_index = labels.index(preferred) if preferred in labels else 0
+        selected_label = st.selectbox("Monitored asset", labels, index=default_index, key="asset_profile_selector")
+        selected_asset = next(item for item in assets if asset_label(item) == selected_label)
+        asset_id = selected_asset["id"]
+        profile_scenes = storage.list_scenes(asset_id=asset_id, limit=1000)
+        profile_measurements = storage.list_external_observations(asset_id=asset_id, limit=5000)
+        profile_observations = storage.list_observations(asset_id=asset_id)
+        profile_rasters = storage.list_raster_products(asset_id=asset_id, limit=500)
+        profile_alerts = storage.list_alerts(asset_id=asset_id, limit=500)
+        open_profile_alerts = [item for item in profile_alerts if str(item.get("status", "OPEN")).upper() == "OPEN"]
+
+        st.markdown(f"### {selected_asset['name']}")
+        st.write(f"{selected_asset['asset_type']} · {selected_asset['sector']} · {selected_asset['location']}")
+        if selected_asset.get("monitoring_objective"):
+            st.caption(f"Monitoring objective: {selected_asset['monitoring_objective']}")
+        meta_left, meta_right = st.columns([1.4, 1])
+        with meta_left:
+            st_folium(render_asset_map([selected_asset]), use_container_width=True, height=280, returned_objects=[], key=f"asset_profile_map_{asset_id}")
+        with meta_right:
+            st.markdown("**Site reference**")
+            st.code(f"{float(selected_asset['latitude']):.6f}, {float(selected_asset['longitude']):.6f}")
+            st.markdown(f"**Registry created**  \n{selected_asset.get('created_at') or 'Not recorded'}")
+            st.markdown(f"**Asset ID**  \n{asset_id}")
+            st.caption("The coordinate is the registered reference point; it is not a verified facility boundary.")
+
+        st.divider()
+        k1, k2, k3, k4, k5 = st.columns(5)
+        k1.metric("Satellite scenes", f"{len(profile_scenes):,}")
+        k2.metric("Raster analyses", f"{len(profile_rasters):,}")
+        k3.metric("External measurements", f"{len(profile_measurements):,}")
+        k4.metric("Analyst observations", f"{len(profile_observations):,}")
+        k5.metric("Open candidate alerts", f"{len(open_profile_alerts):,}")
+
+        stream_status = [
+            ("Satellite catalogue", bool(profile_scenes), len(profile_scenes)),
+            ("Raster change products", bool(profile_rasters), len(profile_rasters)),
+            ("Cross-source measurements", bool(profile_measurements), len(profile_measurements)),
+            ("Analyst evidence log", bool(profile_observations), len(profile_observations)),
+        ]
+        covered = sum(1 for _, present, _ in stream_status if present)
+        coverage_pct = round(covered / len(stream_status) * 100)
+        st.markdown("### Evidence coverage")
+        st.progress(coverage_pct / 100, text=f"{covered} of {len(stream_status)} evidence streams contain records · {coverage_pct}% coverage")
+        st.caption("This is a simple data-presence checklist, not a measure of site activity, evidence quality, or analytical confidence.")
+        st.dataframe(pd.DataFrame([
+            {"Evidence stream": name, "Status": "Records present" if present else "No records", "Record count": count}
+            for name, present, count in stream_status
+        ]), use_container_width=True, hide_index=True)
+
+        st.divider()
+        tab_overview, tab_sat, tab_data, tab_notes, tab_alerts = st.tabs([
+            "Activity timeline", "Satellite & raster", "External data", "Analyst evidence", "Alerts"
+        ])
+        timeline = []
+        for item in profile_scenes:
+            timeline.append({
+                "Timestamp": item.get("acquired_at"), "Record type": "Satellite scene",
+                "Source": item.get("collection"), "Detail": f"Cloud cover: {item.get('cloud_cover') if item.get('cloud_cover') is not None else 'not reported'}%",
+                "Reference": item.get("item_url", ""),
+            })
+        for item in profile_rasters:
+            timeline.append({
+                "Timestamp": item.get("observed_at"), "Record type": "Raster analysis",
+                "Source": item.get("product_type"), "Detail": f"Reference date: {item.get('reference_at') or 'not recorded'} · Storage: {item.get('backend')}",
+                "Reference": item.get("id", ""),
+            })
+        for item in profile_measurements:
+            timeline.append({
+                "Timestamp": item.get("observed_at"), "Record type": "External measurement",
+                "Source": item.get("source"), "Detail": f"{item.get('metric')}: {item.get('value')} {item.get('unit') or ''}",
+                "Reference": "",
+            })
+        for item in profile_observations:
+            timeline.append({
+                "Timestamp": item.get("observed_at"), "Record type": "Analyst observation",
+                "Source": item.get("source"), "Detail": item.get("finding", ""),
+                "Reference": item.get("source_reference", ""),
+            })
+        timeline.sort(key=lambda item: str(item.get("Timestamp") or ""), reverse=True)
+        with tab_overview:
+            if timeline:
+                timeline_df = pd.DataFrame(timeline)
+                record_types = sorted(timeline_df["Record type"].unique())
+                type_filter = st.multiselect("Timeline record types", record_types, default=record_types, key="profile_timeline_types")
+                filtered_timeline = timeline_df[timeline_df["Record type"].isin(type_filter)]
+                st.dataframe(filtered_timeline, use_container_width=True, hide_index=True, height=420)
+                st.download_button("Export asset timeline CSV", filtered_timeline.to_csv(index=False).encode("utf-8"), f"redeye-{asset_id}-timeline.csv", "text/csv")
+            else:
+                st.info("No evidence has been collected for this asset yet. Start with Monitor → Satellite intelligence or Intelligence → Cross-source data.")
+        with tab_sat:
+            if profile_scenes:
+                scene_rows = [{
+                    "Acquired (UTC)": item.get("acquired_at"), "Collection": item.get("collection"),
+                    "Cloud cover (%)": item.get("cloud_cover"), "Scene ID": item.get("id"),
+                    "Catalogue item": item.get("item_url"),
+                } for item in profile_scenes]
+                st.markdown("**Satellite catalogue history**")
+                st.dataframe(pd.DataFrame(scene_rows), use_container_width=True, hide_index=True)
+            else:
+                st.info("No satellite scenes stored for this asset.")
+            if profile_rasters:
+                raster_rows = [{
+                    "Current date": item.get("observed_at"), "Reference date": item.get("reference_at"),
+                    "Product": item.get("product_type"), "Storage backend": item.get("backend"),
+                    "Created": item.get("created_at"), "Product ID": item.get("id"),
+                } for item in profile_rasters]
+                st.markdown("**Raster analysis products**")
+                st.dataframe(pd.DataFrame(raster_rows), use_container_width=True, hide_index=True)
+                raster_metadata = [{
+                    "product_id": item.get("id"), "metadata": item.get("metadata", {}),
+                    "object_key": item.get("object_key"), "backend": item.get("backend"),
+                } for item in profile_rasters]
+                st.download_button("Export raster product manifest (JSON)", json.dumps(raster_metadata, indent=2, default=str).encode("utf-8"), f"redeye-{asset_id}-raster-manifest.json", "application/json")
+            else:
+                st.info("No saved raster change products for this asset.")
+        with tab_data:
+            if profile_measurements:
+                data_df = pd.DataFrame([{
+                    "Observed": item.get("observed_at"), "Source": item.get("source"),
+                    "Metric": item.get("metric"), "Value": item.get("value"),
+                    "Unit": item.get("unit"), "Ingested": item.get("ingested_at"),
+                    "Metadata": json.dumps(item.get("metadata") or {}, default=str),
+                } for item in profile_measurements])
+                sources = sorted(data_df["Source"].dropna().unique().tolist())
+                chosen_sources = st.multiselect("Filter data providers", sources, default=sources, key="profile_data_sources")
+                metrics_available = sorted(data_df["Metric"].dropna().unique().tolist())
+                chosen_metrics = st.multiselect("Filter measurements", metrics_available, default=metrics_available, key="profile_data_metrics")
+                filtered_data = data_df[data_df["Source"].isin(chosen_sources) & data_df["Metric"].isin(chosen_metrics)]
+                st.dataframe(filtered_data, use_container_width=True, hide_index=True, height=420)
+                st.download_button("Export filtered measurements CSV", filtered_data.to_csv(index=False).encode("utf-8"), f"redeye-{asset_id}-measurements.csv", "text/csv")
+            else:
+                st.info("No external measurements stored for this asset.")
+        with tab_notes:
+            if profile_observations:
+                notes_df = pd.DataFrame([{
+                    "Observed": item.get("observed_at"), "Source": item.get("source"),
+                    "Type": item.get("observation_type"), "Finding": item.get("finding"),
+                    "Confidence": item.get("confidence"), "Source reference": item.get("source_reference"),
+                } for item in profile_observations])
+                st.dataframe(notes_df, use_container_width=True, hide_index=True)
+                st.download_button("Export analyst evidence CSV", notes_df.to_csv(index=False).encode("utf-8"), f"redeye-{asset_id}-analyst-evidence.csv", "text/csv")
+            else:
+                st.info("No analyst evidence records stored for this asset.")
+        with tab_alerts:
+            if profile_alerts:
+                alert_df = pd.DataFrame([{
+                    "Detected": item.get("detected_at"), "Created": item.get("created_at"),
+                    "Status": item.get("status"), "Severity": item.get("severity"),
+                    "Source": item.get("source"), "Metric": item.get("metric"),
+                    "Current value": item.get("current_value"), "Baseline": item.get("baseline_value"),
+                    "Robust Z": item.get("robust_z_score"), "Alert ID": item.get("id"),
+                } for item in profile_alerts])
+                st.dataframe(alert_df, use_container_width=True, hide_index=True)
+                st.caption("Alerts are statistical screening candidates. They are not confirmed incidents or proof of operational change.")
+            else:
+                st.success("No candidate alerts have been recorded for this asset.")
+
+        report_payload = {
+            "report_type": "RED EYE asset evidence dossier",
+            "generated_at_utc": pd.Timestamp.utcnow().isoformat(),
+            "asset": selected_asset,
+            "evidence_stream_coverage": {
+                "covered_streams": covered, "total_streams": len(stream_status),
+                "coverage_percent": coverage_pct,
+                "interpretation": "Data presence only; not an activity or confidence score.",
+            },
+            "satellite_scenes": profile_scenes,
+            "raster_products": profile_rasters,
+            "external_measurements": profile_measurements,
+            "analyst_observations": profile_observations,
+            "candidate_alerts": profile_alerts,
+        }
+        report_markdown = "\n".join([
+            f"# RED EYE Asset Evidence Dossier — {selected_asset['name']}",
+            "",
+            f"- Sector: {selected_asset['sector']}",
+            f"- Type: {selected_asset['asset_type']}",
+            f"- Location: {selected_asset['location']}",
+            f"- Coordinates: {selected_asset['latitude']}, {selected_asset['longitude']}",
+            f"- Generated (UTC): {report_payload['generated_at_utc']}",
+            f"- Evidence streams with records: {covered}/{len(stream_status)} ({coverage_pct}%)",
+            "",
+            "## Monitoring objective",
+            selected_asset.get("monitoring_objective") or "Not specified",
+            "",
+            "## Evidence inventory",
+            f"- Satellite scenes: {len(profile_scenes)}",
+            f"- Raster analyses: {len(profile_rasters)}",
+            f"- External measurements: {len(profile_measurements)}",
+            f"- Analyst observations: {len(profile_observations)}",
+            f"- Candidate alerts: {len(profile_alerts)} ({len(open_profile_alerts)} open)",
+            "",
+            "## Interpretation limits",
+            "- Catalogue entries confirm scene metadata availability, not facility activity.",
+            "- Raster index changes are spectral signals and require contextual review.",
+            "- External measurements describe their provider's reported variables and coverage.",
+            "- Candidate alerts are statistical deviations, not confirmed incidents.",
+            "- Satellite observations are intermittent and may be affected by clouds, shadows, resolution and acquisition geometry.",
+        ])
+        st.divider()
+        st.markdown("### Export complete asset dossier")
+        export_a, export_b = st.columns(2)
+        with export_a:
+            st.download_button("Download full evidence dossier (JSON)", json.dumps(report_payload, indent=2, default=str).encode("utf-8"), f"redeye-{asset_id}-evidence-dossier.json", "application/json", use_container_width=True)
+        with export_b:
+            st.download_button("Download analyst report (Markdown)", report_markdown.encode("utf-8"), f"redeye-{asset_id}-analyst-report.md", "text/markdown", use_container_width=True)
 
 elif page == "Image comparison":
     import redeye_compare as image_compare
