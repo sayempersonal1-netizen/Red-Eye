@@ -89,6 +89,100 @@ def fetch_multispectral(token, bbox, observation_date, window_days=3,
     }
 
 
+def _stac_asset_href(item, aliases, required=True):
+    assets = item.get("assets") or {}
+    for key in aliases:
+        asset = assets.get(key) or {}
+        if asset.get("href"):
+            return asset["href"], key
+    if required:
+        raise ValueError("STAC scene lacks required band asset: " + "/".join(aliases))
+    return None, None
+
+
+def fetch_stac_scene(item, bbox, width=1024, height=1024):
+    """Read public Earth Search COG bands into a common EPSG:3857 grid."""
+    from rasterio.warp import reproject, Resampling, transform_bounds
+    from rasterio.transform import from_bounds
+    from rasterio.enums import Resampling as RasterResampling
+
+    west, south, east, north = transform_bounds(
+        "EPSG:4326", "EPSG:3857", *[float(v) for v in bbox], densify_pts=21)
+    transform = from_bounds(west, south, east, north, int(width), int(height))
+    grid = {"width": int(width), "height": int(height), "transform": transform,
+            "crs": "EPSG:3857"}
+    collection = str(item.get("collection") or "")
+    is_landsat = "landsat" in collection.lower() or "nir08" in (item.get("assets") or {})
+    aliases = {
+        "red": ("red", "B04", "SR_B4"),
+        "green": ("green", "B03", "SR_B3"),
+        "blue": ("blue", "B02", "SR_B2"),
+        "nir": ("nir", "nir08", "B08", "SR_B5"),
+        "swir": ("swir16", "swir1", "B11", "SR_B6"),
+    }
+    bands = {}
+    for name, options in aliases.items():
+        href, _ = _stac_asset_href(item, options)
+        output = np.full((grid["height"], grid["width"]), np.nan, dtype=np.float32)
+        with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+                          CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.TIF",
+                          GDAL_HTTP_MAX_RETRY="3"):
+            with rasterio.open(href) as source:
+                reproject(source=rasterio.band(source, 1), destination=output,
+                    src_transform=source.transform, src_crs=source.crs,
+                    src_nodata=source.nodata, dst_transform=transform,
+                    dst_crs=grid["crs"], dst_nodata=np.nan,
+                    resampling=RasterResampling.bilinear, num_threads=2)
+                scale = source.scales[0] if source.scales else 1.0
+                offset = source.offsets[0] if source.offsets else 0.0
+        finite = np.isfinite(output)
+        if scale not in (None, 0, 1):
+            output[finite] *= float(scale)
+        if offset:
+            output[finite] += float(offset)
+        bands[name] = output
+
+    qa_aliases = ("qa_pixel", "scl", "SCL", "QA_PIXEL")
+    qa_href, qa_key = _stac_asset_href(item, qa_aliases, required=False)
+    valid = np.ones((grid["height"], grid["width"]), dtype=bool)
+    for band in bands.values():
+        valid &= np.isfinite(band)
+    qa = np.zeros((grid["height"], grid["width"]), dtype=np.float32)
+    if qa_href:
+        with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
+                          CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.TIF"):
+            with rasterio.open(qa_href) as source:
+                reproject(source=rasterio.band(source, 1), destination=qa,
+                    src_transform=source.transform, src_crs=source.crs,
+                    src_nodata=source.nodata, dst_transform=transform,
+                    dst_crs=grid["crs"], dst_nodata=0,
+                    resampling=Resampling.nearest, num_threads=2)
+        if is_landsat or qa_key == "qa_pixel":
+            qa_values = np.nan_to_num(qa, nan=0).astype(np.uint16)
+            invalid_bits = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5)
+            valid &= (qa_values & invalid_bits) == 0
+        else:
+            valid &= np.isin(qa.astype(np.uint8), [4, 5, 6, 7])
+    scl = qa if qa_href else np.zeros((grid["height"], grid["width"]), dtype=np.float32)
+    valid &= np.isfinite(bands["red"]) & (bands["red"] >= 0)
+    props = item.get("properties") or {}
+    return {
+        "bands": bands, "scl": scl, "valid_mask": valid,
+        "transform": tuple(transform), "crs": grid["crs"],
+        "metadata": {
+            "provider": "Element 84 Earth Search STAC",
+            "collection": collection, "scene_id": item.get("id"),
+            "acquisition_timestamp": props.get("datetime"),
+            "cloud_cover": props.get("eo:cloud_cover"),
+            "qa_asset": qa_key, "qa_mask_available": bool(qa_href),
+            "valid_pixel_count": int(valid.sum()),
+            "masked_pixel_count": int(valid.size - valid.sum()),
+            "valid_pixel_fraction": float(valid.mean()) if valid.size else 0.0,
+            "width": int(width), "height": int(height),
+        },
+    }
+
+
 def analyze_arrays(previous, current, threshold=0.15):
     """Compare two already co-registered reflectance dictionaries without network I/O."""
     required = ("red", "green", "blue", "nir", "swir")
