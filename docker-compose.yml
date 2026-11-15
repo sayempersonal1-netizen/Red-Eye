@@ -23,11 +23,6 @@ services:
       MINIO_ROOT_PASSWORD: ${REDEYE_S3_SECRET_KEY:-redeye-local-secret-change-me}
     volumes:
       - object_data:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
     ports:
       - "9001:9001"
 
@@ -35,12 +30,12 @@ services:
     image: minio/mc:RELEASE.2024-10-08T09-37-26Z
     depends_on:
       minio:
-        condition: service_healthy
+        condition: service_started
     entrypoint: ["/bin/sh", "-c"]
     command: >
-      mc alias set redeye http://minio:9000
+      until mc alias set redeye http://minio:9000
       ${REDEYE_S3_ACCESS_KEY:-redeye-local}
-      ${REDEYE_S3_SECRET_KEY:-redeye-local-secret-change-me} &&
+      ${REDEYE_S3_SECRET_KEY:-redeye-local-secret-change-me}; do sleep 2; done;
       mc mb --ignore-existing redeye/redeye-artifacts
 
   app:
