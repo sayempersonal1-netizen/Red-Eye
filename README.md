@@ -40,7 +40,7 @@ No API key is required for the current public Sentinel-2 catalogue search.
 - **Collection:** `sentinel-2-l2a`
 - **Search endpoint:** `POST /search`
 
-Earth Search is a public best-effort catalogue. Service availability, item coverage and asset links can change. Scene-level cloud cover is not a guarantee that the facility area is cloud-free. The app stores catalogue metadata and links; it does not currently download full scenes or perform pixel-level change analysis.
+Earth Search is a public best-effort catalogue. Service availability, item coverage and asset links can change. Scene-level cloud cover is not a guarantee that the facility area is cloud-free. The catalogue search stores scene metadata and links. When Sentinel Hub credentials and account access are configured, the automatic comparison workflow retrieves two Sentinel-2 RGB mosaics directly and runs deterministic pixel comparison; full archive scene downloads, rigorous cloud masking and geospatial co-registration remain under development.
 
 ## Database and deployment notes
 
