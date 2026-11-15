@@ -19,13 +19,18 @@ def get_epic_images(api_key, image_type="natural", target_date=None, timeout=30)
         if isinstance(target_date, date):
             target_date = target_date.isoformat()
         path = f"{BASE_URL}/{image_type}/date/{target_date}"
-    response = requests.get(
-        path,
-        params={"api_key": str(api_key).strip()},
-        headers={"Accept": "application/json", "User-Agent": "Project-Red-Eye/1.0"},
-        timeout=timeout,
-    )
-    response.raise_for_status()
+    secret = str(api_key).strip()
+    try:
+        response = requests.get(
+            path,
+            params={"api_key": secret},
+            headers={"Accept": "application/json", "User-Agent": "Project-Red-Eye/1.0"},
+            timeout=timeout,
+        )
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        message = str(exc).replace(secret, "[REDACTED]")
+        raise RuntimeError(f"{type(exc).__name__}: {message}") from None
     payload = response.json()
     if not isinstance(payload, list):
         raise ValueError("NASA EPIC returned an unexpected response format.")
