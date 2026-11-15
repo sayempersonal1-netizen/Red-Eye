@@ -35,22 +35,24 @@ def _safe_error(exc, secrets):
 
 
 def _market_context_for_asset(asset):
-    """Choose relevant economic benchmarks by sector, avoiding unrelated calls."""
+    """Select defensible public macro and commodity benchmarks by asset sector."""
     sector = str(asset.get("sector", "")).strip().lower()
     asset_type = str(asset.get("asset_type", "")).strip().lower()
-    if any(term in sector for term in ("oil", "energy")) or any(
-        term in asset_type for term in ("refinery", "fuel", "oil", "lng", "power")
-    ):
-        return {"fred": True, "eia": True, "alpha": "WTI"}
-    if any(term in sector for term in ("mining", "raw material")):
-        return {"fred": False, "eia": False, "alpha": "COPPER"}
-    if any(term in sector for term in ("agriculture", "food")):
-        return {"fred": False, "eia": False, "alpha": "WHEAT"}
-    if any(term in sector for term in ("manufacturing", "industry")):
-        return {"fred": False, "eia": False, "alpha": "ALUMINUM"}
-    if any(term in sector for term in ("transportation", "logistics", "maritime", "shipping")):
-        return {"fred": True, "eia": True, "alpha": "WTI"}
-    return {"fred": False, "eia": False, "alpha": None}
+    text = f"{sector} {asset_type}"
+
+    if any(term in text for term in ("oil", "energy", "refinery", "fuel", "lng", "power")):
+        return {"fred": "DCOILWTICO", "eia": True, "alpha": "WTI"}
+    if any(term in text for term in ("mining", "mine", "raw material", "metal")):
+        return {"fred": "INDPRO", "eia": False, "alpha": "COPPER"}
+    if any(term in text for term in ("agriculture", "farm", "food", "grain")):
+        return {"fred": "CPIAUCSL", "eia": False, "alpha": "WHEAT"}
+    if any(term in text for term in ("manufacturing", "industry", "factory", "industrial")):
+        return {"fred": "INDPRO", "eia": False, "alpha": "ALUMINUM"}
+    if any(term in text for term in ("transportation", "logistics", "maritime", "shipping", "port", "harbour", "harbor", "vessel", "terminal")):
+        return {"fred": "DCOILWTICO", "eia": True, "alpha": "WTI"}
+    if any(term in text for term in ("retail", "commercial", "shopping", "warehouse", "distribution")):
+        return {"fred": "RSAFS", "eia": False, "alpha": None}
+    return {"fred": "INDPRO", "eia": False, "alpha": None}
 
 
 def collect_asset(asset, storage, secrets, lookback_days=30, radius_km=5):
@@ -130,15 +132,16 @@ def collect_asset(asset, storage, secrets, lookback_days=30, radius_km=5):
 
     fred_keys = secrets.get_secret_values("FRED_API_KEY")
     if fred_keys and market_context["fred"]:
+        fred_series = market_context["fred"]
         def fred():
             result, slot = _try_keys(fred_keys, lambda key: data.fetch_fred_observations(
-                key, "DCOILWTICO", start, today))
-            return save_result(result) + f" (credential slot {slot})"
-        record("FRED WTI economic context", fred)
+                key, fred_series, start, today))
+            return save_result(result) + f" · {fred_series} (credential slot {slot})"
+        record(f"FRED {fred_series} economic context", fred)
     elif not fred_keys:
         results.append({"provider": "FRED", "status": "skipped", "details": "No API key configured"})
     else:
-        results.append({"provider": "FRED", "status": "skipped", "details": "WTI benchmark is not relevant to this asset sector"})
+        results.append({"provider": "FRED", "status": "skipped", "details": "No FRED benchmark selected for this asset sector"})
 
     eia_keys = secrets.get_secret_values("EIA_API_KEY")
     if eia_keys and market_context["eia"]:
