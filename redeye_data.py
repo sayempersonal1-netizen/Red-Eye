@@ -3,7 +3,7 @@
 All returned records retain source identifiers and observation timestamps. These
 connectors provide context; they do not claim to directly measure facility output.
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 import json
 import math
 import time
@@ -411,7 +411,7 @@ def fetch_openweather_current(api_key, latitude, longitude, units="metric"):
     timestamp = payload.get("dt")
     if timestamp is None:
         raise ValueError("OpenWeather response did not include an observation timestamp.")
-    observed_at = date.fromtimestamp(int(timestamp)).isoformat()
+    observed_at = datetime.fromtimestamp(int(timestamp), timezone.utc).isoformat()
     temperature_unit = {"metric": "°C", "imperial": "°F", "standard": "K"}[units]
     rows = []
     values = [
@@ -463,7 +463,7 @@ def fetch_openweather_forecast(api_key, latitude, longitude, units="metric", cou
         timestamp = entry.get("dt")
         if timestamp is None:
             continue
-        observed_at = date.fromtimestamp(int(timestamp)).isoformat()
+        observed_at = datetime.fromtimestamp(int(timestamp), timezone.utc).isoformat()
         main = entry.get("main") or {}
         wind = entry.get("wind") or {}
         clouds = entry.get("clouds") or {}
