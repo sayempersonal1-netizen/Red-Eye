@@ -162,6 +162,15 @@ The default Overview is an intelligence operations desk rather than a map-first 
 
 The sweep currently invokes the implemented Open-Meteo, NASA POWER daily climate/solar data, OpenWeather (when configured), OpenStreetMap, Sentinel-2/Landsat catalogue, FRED, EIA, Alpha Vantage, NASA Earthdata CMR, Planet catalogue and AISstream connectors where applicable and configured. It persists successful normalized observations. It does not imply every credentialed service is fully integrated: OPIE currently has an authentication check only, and NASA EPIC provides full-disk planetary imagery rather than facility-resolution observations. NASA GIBS provides browse tiles for visual context, not source rasters for measurement.
 
+
+### API usefulness and credential safety
+
+The asset collection pipeline now selects a relevant commodity benchmark by asset sector instead of attaching WTI prices to unrelated retail, agriculture or mining sites: energy/transport assets receive WTI context, mines receive copper, agriculture/food sites receive wheat, and manufacturing sites receive aluminum. FRED and EIA petroleum benchmarks are limited to relevant energy and transport sectors. This reduces irrelevant records and unnecessary provider calls.
+
+Planet integration now goes beyond catalogue metadata: RED EYE can retrieve authenticated scene thumbnails for visual review and inspect each scene's available asset products, activation status and download readiness. The entitlement check does not activate or download paid products; Planet download quota and account permissions remain under the user's control. The Planet Data API documents these item, asset and preview capabilities: https://docs.planet.com/develop/apis/data/items/
+
+Provider error messages redact configured query-string credentials before they reach the interface or persisted run diagnostics. NASA EPIC errors receive the same protection. The test suite includes credential-leak regression checks.
+
 ## Operations dashboard and asset intelligence
 
 The Overview workspace provides a global asset map, collection-health indicators, operational inventory, recent collection activity, sector coverage and a direct drill-down into an asset profile.
