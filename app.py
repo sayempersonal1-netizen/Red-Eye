@@ -58,7 +58,7 @@ def asset_label(asset):
 
 
 def render_asset_map(assets):
-    m = folium.Map(location=[18, 0], zoom_start=2, tiles="CartoDB positron", control_scale=True)
+    m = folium.Map(location=[18, 0], zoom_start=2, tiles="OpenStreetMap", control_scale=True)
     for asset in assets:
         popup = (
             f"<b>{asset['name']}</b><br>{asset['sector']} · {asset['asset_type']}<br>"
@@ -140,7 +140,7 @@ if page == "Global overview":
                 st.info("No scenes catalogued yet. Use Satellite intelligence to search a registered asset.")
     else:
         st.info("The asset registry is empty. Register a facility or location to start monitoring it.")
-        m = folium.Map(location=[20, 0], zoom_start=2, tiles="CartoDB positron")
+        m = folium.Map(location=[20, 0], zoom_start=2, tiles="OpenStreetMap")
         st_folium(m, use_container_width=True, height=430, returned_objects=[])
 
     st.subheader("Intelligence sectors")
