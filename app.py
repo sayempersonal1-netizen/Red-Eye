@@ -344,7 +344,7 @@ elif page == "API & integrations":
     st.code(
         'MAP_KEY = "your_existing_nasa_firms_key"\n'
         'NASA_EARTHDATA_TOKEN = "your_earthdata_token"\n'
-        'AISSTREAM_API_KEYS = ["first_key", "second_key"]\n'
+        'AISSTREAM_API_KEY = ["first_key", "second_key"]\n'
         'SENTINEL_HUB_CLIENT_ID = "your_client_id"\n'
         'SENTINEL_HUB_CLIENT_SECRET = "your_client_secret"\n'
         'OPENAI_API_KEY = "your_openai_key"\n'
