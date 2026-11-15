@@ -365,6 +365,7 @@ elif page == "API & integrations":
         "You only need to do this once per credential change."
     )
     st.code(
+        'OPIE_API_KEY = "your_opie_key"\n'
         'MAP_KEY = "your_existing_nasa_firms_key"\n'
         'NASA_EARTHDATA_TOKEN = "your_earthdata_token"\n'
         'AISSTREAM_API_KEY = ["first_key", "second_key"]\n'
