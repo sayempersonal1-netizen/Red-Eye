@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_DB: redeye
       POSTGRES_USER: redeye
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-redeye-local-change-me}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -19,8 +19,8 @@ services:
     command: server /data --console-address ":9001"
     restart: unless-stopped
     environment:
-      MINIO_ROOT_USER: ${REDEYE_S3_ACCESS_KEY:-redeye-local}
-      MINIO_ROOT_PASSWORD: ${REDEYE_S3_SECRET_KEY:-redeye-local-secret-change-me}
+      MINIO_ROOT_USER: ${REDEYE_S3_ACCESS_KEY:?Set REDEYE_S3_ACCESS_KEY in .env}
+      MINIO_ROOT_PASSWORD: ${REDEYE_S3_SECRET_KEY:?Set REDEYE_S3_SECRET_KEY in .env}
     volumes:
       - object_data:/data
     ports:
@@ -34,8 +34,8 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command: >
       until mc alias set redeye http://minio:9000
-      ${REDEYE_S3_ACCESS_KEY:-redeye-local}
-      ${REDEYE_S3_SECRET_KEY:-redeye-local-secret-change-me}; do sleep 2; done;
+      ${REDEYE_S3_ACCESS_KEY}
+      ${REDEYE_S3_SECRET_KEY}; do sleep 2; done;
       mc mb --ignore-existing redeye/redeye-artifacts
 
   app:
@@ -45,7 +45,7 @@ services:
     env_file:
       - .env
     environment:
-      DATABASE_URL: postgresql://redeye:${POSTGRES_PASSWORD:-redeye-local-change-me}@postgres:5432/redeye
+      DATABASE_URL: postgresql://redeye:${POSTGRES_PASSWORD}@postgres:5432/redeye
       REDEYE_S3_ENDPOINT: http://minio:9000
       REDEYE_S3_BUCKET: redeye-artifacts
       REDEYE_S3_ACCESS_KEY: ${REDEYE_S3_ACCESS_KEY:-redeye-local}
