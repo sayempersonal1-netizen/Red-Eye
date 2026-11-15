@@ -2138,7 +2138,7 @@ elif page == "Portfolio intelligence":
             {"name":"Statistical anomaly screening","scope":"Robust baselines · deviations · candidate alerts","records":len(open_alerts),"configured":True,"page":"Alert centre","workspace":"Intelligence","state":"Candidate alerts stored" if open_alerts else "Screening engine available"},
             {"name":"Evidence reports & provenance","scope":"Source coverage · quality checks · anomaly interpretation · exports","records":len(all_notes)+len(external_records),"configured":True,"page":"Intelligence reports","workspace":"Intelligence","state":"Evidence dossiers available" if external_records or all_notes or all_scenes else "Report builder available"},
             {"name":"Image comparison workbench","scope":"Image alignment · pixel difference · change overlays","records":0,"configured":True,"page":"Image comparison","workspace":"Monitor","state":"Available · image pair required"},
-            {"name":"Oil market intelligence","scope":"WTI · Brent · spread · price momentum; FRED and Alpha Vantage only (EIA unavailable)","records":source_total("fred","alpha"),"configured":True,"page":"Oil market intelligence","workspace":"Intelligence","state":"Benchmark context stored" if source_total("fred","alpha") else "Analytics workspace available",
+            {"name":"Oil market intelligence","scope":"WTI · Brent · spread · price momentum; FRED and Alpha Vantage only (EIA unavailable)","records":source_total("fred","alpha"),"configured":True,"page":"Oil market intelligence","workspace":"Intelligence","state":"Benchmark context stored" if source_total("fred","alpha") else "Analytics workspace available"},
         ]
         cap_cols = st.columns(3, gap="medium")
         for index, item in enumerate(capabilities):
