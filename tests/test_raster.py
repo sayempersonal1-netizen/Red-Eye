@@ -3,7 +3,7 @@ import numpy as np
 
 from affine import Affine
 from rasterio.io import MemoryFile
-from redeye_raster import analyze_arrays, change_geotiff_bytes
+from redeye_raster import analyze_arrays, change_geotiff_bytes, _require_qa_asset
 
 
 def scene(red, green, blue, nir, swir, valid=None):
@@ -66,6 +66,18 @@ class RasterMathTests(unittest.TestCase):
         old = scene([[0.2]], [[0.2]], [[0.1]], [[0.8]], [[0.7]], np.array([[False]]))
         with self.assertRaises(ValueError):
             analyze_arrays(old, old)
+
+
+class RasterQualityGuardTests(unittest.TestCase):
+    def test_missing_qa_asset_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "refusing an unmasked comparison"):
+            _require_qa_asset({"assets": {"red": {"href": "https://example.com/red.tif"}}})
+
+    def test_scl_asset_is_accepted(self):
+        self.assertEqual(
+            _require_qa_asset({"assets": {"scl": {"href": "https://example.com/scl.tif"}}}),
+            ("https://example.com/scl.tif", "scl"),
+        )
 
 
 if __name__ == "__main__":
