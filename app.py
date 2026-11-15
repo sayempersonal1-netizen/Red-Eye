@@ -281,7 +281,7 @@ if page == "Global overview":
                     "Provider": "RED EYE anomaly screening",
                     "Record type": "Candidate alert",
                     "Signal": item.get("metric"),
-                    "Value": item.get("latest_value"),
+                    "Value": item.get("current_value"),
                     "Unit": item.get("unit", ""),
                     "Reference": item.get("id", ""),
                 })
@@ -456,7 +456,7 @@ if page == "Global overview":
             st.info("Register assets to populate the inventory.")
     with tab_alerts:
         if open_alerts:
-            rows = [{"Asset": x.get("asset_name", x.get("asset_id", "Unknown")), "Severity": x.get("severity", "UNRATED"), "Metric": x.get("metric", ""), "Latest value": x.get("latest_value"), "Baseline median": x.get("baseline_median"), "Robust Z": x.get("robust_z_score"), "Detected": x.get("created_at", "")} for x in open_alerts]
+            rows = [{"Asset": x.get("asset_name", x.get("asset_id", "Unknown")), "Severity": x.get("severity", "UNRATED"), "Metric": x.get("metric", ""), "Latest value": x.get("current_value"), "Baseline median": x.get("baseline_value"), "Robust Z": x.get("robust_z_score"), "Detected": x.get("created_at", "")} for x in open_alerts]
             st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
             st.caption("Candidate statistical deviations are not confirmed incidents.")
         else:
