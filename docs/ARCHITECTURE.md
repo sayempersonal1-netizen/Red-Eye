@@ -26,9 +26,19 @@ Global commercial, industrial, economic, environmental and logistical intelligen
 
 `redeye_vision.py` implements deterministic NDVI vegetation, NDWI water and NDBI built-up indices, valid-pixel masking, index summaries and two-date spectral change statistics. It requires calibrated, co-registered band arrays and a valid-pixel mask supplied by a raster ingestion stage; the current public STAC catalogue integration does not yet download and prepare these full-resolution bands automatically.
 
+## Production data and raster pipeline
+
+The storage layer supports SQLite for local development and PostgreSQL with PostGIS when `DATABASE_URL` is configured. PostgreSQL initialization creates a WGS84 geometry point from each asset's longitude/latitude, maintains it with a trigger, and indexes it with GiST. Existing storage operations use a compatibility adapter for parameterized SQL and conflict handling.
+
+`redeye_raster.py` requests six Sentinel-2 L2A bands (red, green, blue, NIR, SWIR and SCL) from the Sentinel Hub Process API as a georeferenced GeoTIFF. It masks SCL classes outside vegetation, bare soil and water, computes NDVI/NDWI/NDBI and compares index layers only when CRS and affine transforms match. Process API mosaics are least-cloud composites within a requested time window; source acquisition timestamps are not asserted when unavailable.
+
+`redeye_raster_pipeline.py` obtains OAuth credentials, tries fallback windows for recent usable imagery, acquires a reference/current pair, checks geospatial-grid identity, persists both GeoTIFFs and a JSON change report to local or S3-compatible object storage, and writes summary metrics to the observation store. `redeye_worker.py` runs periodic provider collection and a separate scheduled raster-monitoring cycle.
+
+The Docker Compose deployment provides PostgreSQL/PostGIS, MinIO, the Streamlit application and a separate worker. Configure credentials and passwords outside the repository. For internet-facing production, add TLS termination, identity and access management, network restrictions, managed secrets, backups, restore drills, metrics/log aggregation, retention policies and horizontally scalable job orchestration.
+
 ## Explicit production gaps
 
-The current hosted single-instance Streamlit/SQLite deployment is not a production-grade global monitoring backend. Durable multi-user operation requires managed PostgreSQL/PostGIS, object storage for raster assets, a persistent job queue and scheduler, worker services, authentication/authorization, monitoring/observability, backups and deployment secrets. Full-resolution raster download, cloud masking, geospatial co-registration, sector-specific computer vision, complete OPIE product integration, event correlation and outbound alert delivery remain unfinished.
+The current hosted single-instance Streamlit/SQLite deployment is not a production-grade global monitoring backend. Durable multi-user operation requires managed PostgreSQL/PostGIS, object storage for raster assets, a persistent job queue and scheduler, worker services, authentication/authorization, monitoring/observability, backups and deployment secrets. Sector-specific computer vision, complete OPIE product integration, event correlation, outbound alert delivery and high-availability distributed job orchestration remain unfinished. Sentinel Hub processing is account- and quota-dependent.
 
 ## Core entities
 - **Asset:** canonical facility/location identity, sector, type, coordinates, geometry, aliases and monitoring objectives.
