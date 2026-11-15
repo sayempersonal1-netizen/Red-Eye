@@ -257,7 +257,7 @@ if page == "Global overview":
             st.dataframe(visible_feed, use_container_width=True, hide_index=True, height=390)
             st.download_button("Export intelligence feed CSV", visible_feed.to_csv(index=False).encode("utf-8"), "red-eye-intelligence-feed.csv", "text/csv")
         else:
-            st.info("No provider observations have been collected yet. Select assets above and run the intelligence sweep to retrieve weather, infrastructure, economic, commodity, maritime and satellite-catalogue context.")
+            st.info("No provider observations have been collected yet. Select assets above and run the intelligence sweep to retrieve NASA POWER climate and solar context, weather, infrastructure, economic, commodity, maritime and satellite-catalogue context.")
     with health_col:
         st.subheader("Collection and evidence health")
         health = [
