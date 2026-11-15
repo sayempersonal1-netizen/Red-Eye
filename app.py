@@ -173,6 +173,29 @@ try:
     c3.metric("Mean FRP", f"{mean_frp:.1f} MW" if pd.notna(mean_frp) else "—")
     c4.metric("Peak FRP", f"{max_frp:.1f} MW" if pd.notna(max_frp) else "—")
 
+    # Additional satellite-observation context from the FIRMS record.
+    meta1, meta2, meta3 = st.columns(3)
+    if "daynight" in raw.columns:
+        daynight = raw["daynight"].astype(str).str.upper()
+        day_count = daynight.isin(["D", "DAY"]).sum()
+        night_count = daynight.isin(["N", "NIGHT"]).sum()
+        meta1.metric("Day / night observations", f"{day_count:,} / {night_count:,}")
+    else:
+        meta1.metric("Day / night observations", "Not supplied")
+    for col, metric_col, label in [("bright_ti4", meta2, "Mean brightness temp. T4"), ("bright_ti5", meta3, "Mean brightness temp. T5")]:
+        values = pd.to_numeric(raw.get(col, pd.Series(index=raw.index, dtype=float)), errors="coerce")
+        metric_col.metric(label, f"{values.mean():.1f} K" if values.notna().any() else "Not supplied")
+
+    with st.expander("What the satellite fields mean"):
+        st.markdown(
+            "- **Satellite / instrument:** identifies the observing platform and sensor (VIIRS for the selected feeds).\n"
+            "- **Acquisition date and time:** when the satellite observation was collected; FIRMS times are UTC.\n"
+            "- **Brightness temperature (T4 / T5):** thermal-channel measurements in kelvin, not a direct measurement of ground-fire temperature.\n"
+            "- **FRP:** fire radiative power in megawatts, an estimate of radiant energy release at the observation time.\n"
+            "- **Day/night flag:** whether the observation was collected during the satellite's daytime or nighttime pass.\n"
+            "- **Scan / track:** approximate pixel dimensions and viewing geometry; larger pixels can reduce location precision."
+        )
+
     if not raw.empty and {"acq_date", "acq_time"}.issubset(raw.columns):
         latest = raw.assign(
             _date=pd.to_datetime(raw["acq_date"], errors="coerce"),
@@ -240,8 +263,14 @@ try:
     with right:
         st.subheader("Latest detections")
         if not filtered.empty:
-            preferred = [c for c in ["acq_date", "acq_time", "latitude", "longitude", "confidence", "frp", "satellite"] if c in filtered.columns]
-            st.dataframe(filtered[preferred].head(100), use_container_width=True, height=520)
+            preferred = [c for c in ["acq_date", "acq_time", "satellite", "instrument", "latitude", "longitude", "confidence", "bright_ti4", "bright_ti5", "frp", "daynight", "scan", "track", "version"] if c in filtered.columns]
+            display_rows = filtered.copy()
+            if {"acq_date", "acq_time"}.issubset(display_rows.columns):
+                display_rows["_date_sort"] = pd.to_datetime(display_rows["acq_date"], errors="coerce")
+                display_rows["_time_sort"] = pd.to_numeric(display_rows["acq_time"], errors="coerce").fillna(0)
+                display_rows = display_rows.sort_values(["_date_sort", "_time_sort"], ascending=False)
+                display_rows = display_rows.drop(columns=["_date_sort", "_time_sort"])
+            st.dataframe(display_rows[preferred].head(100), use_container_width=True, height=520)
             st.download_button(
                 "Download detections CSV",
                 filtered.to_csv(index=False).encode("utf-8"),
