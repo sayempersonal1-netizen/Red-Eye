@@ -1,33 +1,21 @@
 # RED EYE 🌐
 ## Global Commercial, Industrial & Economic Intelligence
 
-RED EYE is being developed as a global intelligence platform for observing businesses, industrial facilities, infrastructure, commodities and logistics networks. It combines satellite and other permitted public data with geospatial analytics and AI to identify meaningful changes, compare activity over time, and produce evidence-backed intelligence.
+RED EYE is a global intelligence platform in development for observing businesses, industrial facilities, infrastructure, commodities and logistics networks. It combines satellite imagery and other permitted public data with geospatial analysis and AI to identify meaningful changes, compare activity over time and produce evidence-backed intelligence.
 
-**This is not a fire-detection product.** Thermal/fire-related datasets are not part of the current product focus.
+**RED EYE is not a fire-detection product.** Fire/thermal monitoring is not part of the current product focus.
 
-## Current foundation
+## Working features in this build
 
-The current Streamlit application is a platform scaffold, not a finished global intelligence system. It provides:
-
-- A global map with optional NASA GIBS imagery as visual context.
-- A sector-based asset registry for facilities and locations.
-- A map of registered assets.
-- A structured observation log that records evidence source, date, finding, confidence and source reference.
-- CSV export for asset and observation records.
-- A roadmap that distinguishes implemented foundations from planned integrations.
-
-The current registry and observation log live in Streamlit session memory. Export the CSV files to preserve entries. Persistent database storage is planned.
-
-## Intelligence sectors
-
-1. Oil and energy: refineries, storage terminals, fuel depots, LNG, power and pipeline infrastructure.
-2. Commercial and retail: stores, malls, distribution centers, warehouses and fulfillment facilities.
-3. Maritime and shipping: ports, container terminals, shipyards, vessels and chokepoints.
-4. Mining and raw materials: mines, processing plants, excavation and stockpiles.
-5. Agriculture and food: crops, plantations, irrigation, grain storage and processing.
-6. Manufacturing and industry: factories, steel, cement, chemical and semiconductor facilities.
-7. Transportation and logistics: airports, rail yards, truck terminals and distribution hubs.
-8. Infrastructure and environment: dams, reservoirs, construction, land-use change and environmental conditions.
+- Global map of registered assets.
+- Persistent SQLite asset registry with sector, facility type, location, coordinates and monitoring objective.
+- Sentinel-2 Level-2A scene discovery through the public Element 84 Earth Search STAC API.
+- Search imagery by asset coordinates, search radius, date range and maximum scene cloud cover.
+- Scene metadata, footprints/catalogue records, thumbnails when provided, and direct source asset links.
+- Persisted satellite scene catalogue linked to each monitored asset.
+- Evidence log with source, date, finding, confidence and reference URL.
+- CSV exports for assets, satellite scenes and evidence records.
+- Sector coverage across energy, retail, maritime, mining, agriculture, manufacturing, logistics and infrastructure.
 
 ## Run locally
 
@@ -41,33 +29,42 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-No NASA FIRMS key or other API key is required for this foundation build. NASA GIBS imagery is accessed through its public tile service; layer and date availability can vary.
+No API key is required for the current public Sentinel-2 catalogue search.
 
-## Deployment
+## Data source
 
-Deploy the repository on Streamlit Community Cloud using `app.py` as the entry point. No secrets are required for the current scaffold.
+- **Element 84 Earth Search STAC API:** `https://earth-search.aws.element84.com/v1`
+- **Collection:** `sentinel-2-l2a`
+- **Search endpoint:** `POST /search`
 
-## Planned architecture
+Earth Search is a public best-effort catalogue. Service availability, item coverage and asset links can change. Scene-level cloud cover is not a guarantee that the facility area is cloud-free. The app stores catalogue metadata and links; it does not currently download full scenes or perform pixel-level change analysis.
 
-- **Asset registry:** canonical facilities, geometries, sector taxonomy, identifiers and monitoring objectives.
-- **Data discovery and ingestion:** discover imagery and permitted public datasets by asset, geography and time.
-- **Evidence store:** preserve raw source references, acquisition timestamps, spatial resolution, processing metadata and provenance.
-- **Geospatial processing:** imagery preparation, cloud/quality screening, alignment, segmentation and feature extraction.
-- **AI analysis:** asset-specific object detection, change detection, activity estimation and anomaly scoring.
-- **Cross-source fusion:** combine satellite observations with sources such as AIS, public company disclosures, government statistics, trade, weather and environmental data where licensing and access permit.
-- **Intelligence layer:** historical baselines, trend comparisons, confidence/uncertainty, human review and explainable assessments.
-- **Delivery:** global maps, facility profiles, sector dashboards, reports, APIs and configurable alerts.
+## Database and deployment notes
 
-## Development roadmap
+The app uses SQLite at `data/redeye.db` by default. Set `REDEYE_DB_PATH` to choose another writable path. SQLite is suitable for this single-instance prototype and local development.
 
-1. Build a persistent asset and area-of-interest registry.
-2. Implement a satellite imagery discovery and ingestion pipeline (starting with Sentinel-2 and Landsat).
-3. Create repeatable historical imagery baselines for selected facilities.
-4. Add geospatial change detection and sector-specific analysis.
-5. Add public-data integrations such as AIS and company/facility datasets.
-6. Build explainable anomaly scoring, cross-location comparisons and reporting.
-7. Add scheduling, alerting, auditability, access control and production infrastructure.
+**Important:** Streamlit Community Cloud's local filesystem is not a durable production database. For reliable long-term data retention after redeployments or instance replacement, configure a managed PostgreSQL/PostGIS database and migrate the storage layer before treating the hosted app as a permanent registry. Do not store secrets in the repository.
 
-## Important analytical limitations
+## Intelligence sectors
 
-Satellite images are intermittent observations, not continuous video. Clouds, revisit intervals, sensor resolution, viewing geometry and licensing affect what can be assessed. Imagery alone cannot establish sales, revenue, production volumes or a company's internal operational status. RED EYE must label direct observations separately from estimates and inferences, retain source provenance, and expose confidence and uncertainty.
+1. Oil and energy: refineries, storage terminals, fuel depots, LNG, power and pipeline infrastructure.
+2. Commercial and retail: stores, malls, distribution centers, warehouses and fulfillment facilities.
+3. Maritime and shipping: ports, container terminals, shipyards, vessels and chokepoints.
+4. Mining and raw materials: mines, processing plants, excavation and stockpiles.
+5. Agriculture and food: crops, plantations, irrigation, grain storage and processing.
+6. Manufacturing and industry: factories, steel, cement, chemical and semiconductor facilities.
+7. Transportation and logistics: airports, rail yards, truck terminals and distribution hubs.
+8. Infrastructure and environment: dams, reservoirs, construction, land-use change and environmental conditions.
+
+## Roadmap
+
+1. **Completed foundation:** persistent asset registry, evidence log and Sentinel-2 scene discovery.
+2. Historical image retrieval, visual comparison, cloud/quality masking and geometric alignment.
+3. Sector-specific computer vision for facilities and observable physical activity.
+4. Additional imagery and permitted public-data connectors (for example AIS, public company disclosures and government statistics).
+5. Historical baselines, anomaly scoring, cross-location comparisons and evidence-linked reports.
+6. Scheduled ingestion, notifications, managed database, auditability, backups and production deployment.
+
+## Analytical limitations
+
+Satellite imagery is intermittent, not continuous. Cloud, revisit intervals, spatial resolution, seasonality and viewing geometry affect what can be assessed. A scene match or visible site change does not establish sales, revenue, production or internal operational status. RED EYE must distinguish observed evidence from estimates and inference, preserve provenance, and communicate uncertainty.
