@@ -354,3 +354,38 @@ def fetch_alpha_vantage_commodity(api_key, function="WTI", interval="monthly"):
     return {"source": "Alpha Vantage Commodities", "rows": rows,
             "metadata": {"function": function, "interval": interval, "count": len(rows),
                          "unit": payload.get("unit")}}
+
+
+def fetch_eia_series(api_key, series_id="PET.RWTC.D", length=120):
+    """Retrieve a documented EIA APIv2 legacy-series-ID route.
+
+    PET.RWTC.D is WTI Cushing spot price; PET.RBRTE.D is Brent spot price.
+    """
+    if not api_key:
+        raise ValueError("EIA_API_KEY is not configured.")
+    allowed = {"PET.RWTC.D", "PET.RBRTE.D"}
+    series_id = str(series_id).upper()
+    if series_id not in allowed:
+        raise ValueError("Unsupported EIA petroleum series.")
+    payload = _request_json(
+        f"https://api.eia.gov/v2/seriesid/{series_id}/data/",
+        params={"api_key": str(api_key).strip(), "length": min(max(int(length), 1), 5000),
+                "sort[0][column]": "period", "sort[0][direction]": "desc"},
+    )
+    response = payload.get("response") or {}
+    rows = []
+    for item in response.get("data", []):
+        value = item.get("value")
+        if value in (None, ""):
+            continue
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError):
+            continue
+        rows.append({
+            "observed_at": item.get("period", ""), "metric": series_id,
+            "value": numeric, "unit": item.get("units", "provider-defined units"),
+            "metadata": {"series_id": series_id, "series_name": item.get("series-description")},
+        })
+    return {"source": "US Energy Information Administration", "rows": rows,
+            "metadata": {"series_id": series_id, "returned": len(rows)}}
