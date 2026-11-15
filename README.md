@@ -9,9 +9,9 @@ RED EYE is a global intelligence platform in development for observing businesse
 
 - Global map of registered assets.
 - Persistent SQLite asset registry with sector, facility type, location, coordinates and monitoring objective.
-- Sentinel-2 Level-2A scene discovery through the public Element 84 Earth Search STAC API.
-- Search imagery by asset coordinates, search radius, date range and maximum scene cloud cover.
-- Scene metadata, footprints/catalogue records, thumbnails when provided, and direct source asset links.
+- Sentinel-2 Level-2A and Landsat Collection 2 Level-2 scene discovery through the public Element 84 Earth Search STAC API.
+- Search imagery by asset coordinates, search radius, date range, dataset and maximum scene cloud cover.
+- Scene metadata, thumbnails when provided, direct source asset links and side-by-side visual preview comparison.
 - Persisted satellite scene catalogue linked to each monitored asset.
 - Evidence log with source, date, finding, confidence and reference URL.
 - CSV exports for assets, satellite scenes and evidence records.
