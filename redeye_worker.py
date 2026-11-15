@@ -191,6 +191,17 @@ def run_raster_cycle():
 
 
 
+def _run_startup_job(name, operation):
+    """Keep the long-lived scheduler alive if an initial collection fails."""
+    try:
+        result = operation()
+        LOG.info("Initial %s completed", name)
+        return result
+    except Exception:
+        LOG.exception("Initial %s failed; scheduled retries remain active", name)
+        return None
+
+
 def main():
     from apscheduler.schedulers.blocking import BlockingScheduler
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -206,8 +217,10 @@ def main():
                       coalesce=True, misfire_grace_time=3600)
     LOG.info("RED EYE worker starting; collection=%s minutes, raster=%s minutes",
              interval, raster_interval)
-    run_cycle()
-    run_raster_cycle()
+    # A transient DB, object-store or provider failure during boot must not
+    # prevent the scheduler from starting and retrying on its next interval.
+    _run_startup_job("cross-source collection", run_cycle)
+    _run_startup_job("multispectral raster collection", run_raster_cycle)
     scheduler.start()
 
 
