@@ -165,6 +165,108 @@ def collect_global_alpha(force=False):
             "quota_note": "Four monthly commodity endpoints per daily cycle; rotates through the catalogue to respect provider limits."}
 
 
+
+def _classify_osm_discovery(discovery):
+    """Return a conservative monitoring classification for a named mapped facility."""
+    tags = (discovery.get("metadata") or {}).get("tags") or {}
+    values = {str(k): str(v).strip().lower() for k, v in tags.items()}
+    industrial = values.get("industrial", "")
+    landuse = values.get("landuse", "")
+    building = values.get("building", "")
+    man_made = values.get("man_made", "")
+    amenity = values.get("amenity", "")
+    power = values.get("power", "")
+    aeroway = values.get("aeroway", "")
+    railway = values.get("railway", "")
+    if industrial in {"oil", "gas", "refinery", "chemical"} or man_made == "storage_tank":
+        return ("Oil & energy", "Refinery" if industrial == "refinery" else "Oil storage terminal")
+    if power == "plant":
+        return ("Oil & energy", "Power plant")
+    if power == "substation":
+        return ("Infrastructure & environment", "Electricity substation")
+    if amenity == "port" or landuse == "port" or industrial == "port":
+        return ("Maritime & shipping", "Seaport")
+    if landuse == "quarry" or industrial in {"mine", "quarry"}:
+        return ("Mining & raw materials", "Open-pit mine")
+    if aeroway in {"aerodrome", "international"}:
+        return ("Transportation & logistics", "Airport")
+    if railway == "yard":
+        return ("Transportation & logistics", "Rail freight yard")
+    if building == "warehouse" or man_made == "warehouse" or industrial == "warehouse":
+        return ("Transportation & logistics", "Warehouse")
+    if landuse in {"retail", "commercial"}:
+        return ("Commercial & retail", "Commercial site")
+    if industrial in {"factory", "works"} or building == "industrial" or landuse == "industrial" or man_made == "works":
+        return ("Manufacturing & industry", "Factory")
+    return None
+
+
+def _distance_km(lat1, lon1, lat2, lon2):
+    radius = 6371.0088
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    value = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * radius * math.asin(min(1.0, math.sqrt(value)))
+
+
+def promote_osm_discoveries(limit=None):
+    """Promote a bounded number of qualified OSM facility candidates to monitoring."""
+    import os
+    if limit is None:
+        limit = max(0, int(os.getenv("REDEYE_AUTO_PROMOTE_PER_CYCLE", "2")))
+    if limit <= 0:
+        return {"promoted": 0, "asset_ids": []}
+    discoveries = storage.list_global_discoveries(
+        source="OpenStreetMap Overpass global discovery", limit=100000)
+    assets = storage.list_assets()
+    promoted_ids = []
+    for item in discoveries:
+        if len(promoted_ids) >= limit:
+            break
+        classification = _classify_osm_discovery(item)
+        if not classification:
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name or name.lower().startswith("unnamed "):
+            continue
+        try:
+            lat, lon = float(item["latitude"]), float(item["longitude"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        duplicate = False
+        for asset in assets:
+            try:
+                same_name = str(asset.get("name") or "").strip().casefold() == name.casefold()
+                close = _distance_km(lat, lon, float(asset["latitude"]), float(asset["longitude"])) <= 1.0
+            except (KeyError, TypeError, ValueError):
+                continue
+            if same_name and close:
+                duplicate = True
+                break
+        if duplicate:
+            continue
+        sector, asset_type = classification
+        tags = (item.get("metadata") or {}).get("tags") or {}
+        locality = ", ".join(str(tags[key]).strip() for key in
+                             ("addr:city", "addr:state", "addr:country") if tags.get(key))
+        location = locality or f"Mapped coordinates {lat:.5f}, {lon:.5f}"
+        source_url = (item.get("metadata") or {}).get("source_url") or ""
+        objective = (
+            "Automatically discovered monitoring candidate. Verify exact facility "
+            "boundary and identity before treating analytical changes as confirmed. "
+            f"Source: OpenStreetMap; external ID: {item.get('external_id', '')}; "
+            f"reference: {source_url}"
+        )
+        asset_id = storage.add_asset({
+            "name": name, "sector": sector, "asset_type": asset_type,
+            "location": location, "latitude": lat, "longitude": lon,
+            "monitoring_objective": objective,
+        })
+        promoted_ids.append(asset_id)
+        assets.append({"id": asset_id, "name": name, "latitude": lat, "longitude": lon})
+    return {"promoted": len(promoted_ids), "asset_ids": promoted_ids}
+
 def discover_osm_tile(force=False):
     if not force and not _due("osm_last_at", 3600):
         return {"provider": "OpenStreetMap", "status": "cooldown", "discovered": 0}
@@ -177,10 +279,13 @@ def discover_osm_tile(force=False):
         item["observed_at"] = _now().isoformat()
         features.append(item)
     saved = storage.save_global_discoveries(result["source"], features)
+    promotion = promote_osm_discoveries()
     storage.set_global_scan_state("osm_tile_cursor", (cursor + 1) % len(tiles))
     storage.set_global_scan_state("osm_last_at", _now().isoformat())
     return {"provider": "OpenStreetMap global discovery", "status": "success",
             "tile": bbox, "features_found": len(features), "new_or_updated": saved,
+            "auto_promoted": promotion["promoted"],
+            "promoted_asset_ids": promotion["asset_ids"],
             "tiles_in_scan_grid": len(tiles),
             "coverage_note": "Incremental global scan; one bounded 10-degree tile per hour. Mapped candidates are not independently verified."}
 
