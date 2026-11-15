@@ -72,7 +72,7 @@ class GlobalDiscoveryTests(unittest.TestCase):
     @patch("redeye_global.collect_global_ais", return_value={"provider": "AISstream", "status": "success"})
     @patch("redeye_global.collect_global_alpha", return_value={"provider": "Alpha Vantage", "status": "success"})
     @patch("redeye_global.collect_global_fred", return_value={"provider": "FRED", "status": "success"})
-    @patch("redeye_global.discover_osm_tile", return_value={"provider": "OpenStreetMap", "status": "success"})
+    @patch("redeye_global.discover_osm_tile", return_value={"provider": "OpenStreetMap", "status": "success", "promoted_asset_ids": ["target-1"]})
     def test_global_cycle_runs_without_asset_registry(
         self, osm, fred, alpha, ais, init_db, save_state, discoveries, observations
     ):
@@ -81,6 +81,8 @@ class GlobalDiscoveryTests(unittest.TestCase):
                          ["OpenStreetMap", "FRED", "Alpha Vantage", "AISstream"])
         self.assertEqual(result["discovered_entities"], 1)
         self.assertEqual(result["global_observations"], 1)
+        self.assertEqual(result["promoted_asset_ids"], ["target-1"])
+        self.assertEqual(result["auto_promoted"], 1)
         osm.assert_called_once()
         fred.assert_called_once()
         alpha.assert_called_once()
