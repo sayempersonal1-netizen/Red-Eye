@@ -49,5 +49,34 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(redeye_worker.screen_all_assets(assets), 0)
         self.assertEqual(screen.call_count, 2)
 
+
+    @patch("redeye_secrets.get_secret_values", return_value=[])
+    @patch("redeye_storage.init_db")
+    @patch("redeye_storage.list_assets")
+    @patch("redeye_storage.save_scenes")
+    @patch("redeye_imagery.search_catalogue")
+    @patch("redeye_raster_pipeline.collect_stac_pair")
+    @patch("redeye_object_store.ObjectStore")
+    @patch("redeye_worker.screen_all_assets", return_value=0)
+    def test_raster_cycle_falls_back_to_landsat_when_sentinel_has_no_pair(
+        self, screen_assets, object_store, collect, search, save_scenes, list_assets, init_db, no_secrets
+    ):
+        today = date.today()
+        asset = {"id": "asset-2", "name": "Fallback site", "latitude": 1.0, "longitude": 2.0}
+        items = [
+            {"id": "old", "collection": "landsat-c2-l2",
+             "properties": {"datetime": (today - timedelta(days=30)).isoformat() + "T10:00:00Z"}},
+            {"id": "new", "collection": "landsat-c2-l2",
+             "properties": {"datetime": today.isoformat() + "T10:00:00Z"}},
+        ]
+        list_assets.return_value = [asset]
+        search.side_effect = [{"items": []}, {"items": items}]
+        collect.return_value = {"asset": "Fallback site", "raster_product_id": "landsat-product"}
+        result = redeye_worker.run_raster_cycle()
+        self.assertEqual(search.call_count, 2)
+        self.assertEqual(search.call_args_list[0].kwargs["collection"], "sentinel-2-l2a")
+        self.assertEqual(search.call_args_list[1].kwargs["collection"], "landsat-c2-l2")
+        self.assertEqual(result["results"][0]["raster_product_id"], "landsat-product")
+
 if __name__ == "__main__":
     unittest.main()
