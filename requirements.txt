@@ -1,0 +1,1 @@
+streamlit>=1.35\nstreamlit-folium>=0.20\nfolium>=0.17\npandas>=2.0\nrequests>=2.31\n
