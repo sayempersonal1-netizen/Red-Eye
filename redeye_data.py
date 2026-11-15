@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 import json
 import math
 import time
+from urllib.parse import quote, quote_plus
 
 import requests
 
@@ -15,8 +16,17 @@ TIMEOUT = 45
 
 
 def _request_json(url, params=None, headers=None, timeout=TIMEOUT):
-    response = requests.get(url, params=params, headers=headers or HEADERS, timeout=timeout)
-    response.raise_for_status()
+    try:
+        response = requests.get(url, params=params, headers=headers or HEADERS, timeout=timeout)
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        message = str(exc)
+        for key, value in (params or {}).items():
+            if str(key).lower() in {"api_key", "apikey", "appid"} and value:
+                secret = str(value)
+                for variant in (secret, quote(secret, safe=""), quote_plus(secret)):
+                    message = message.replace(variant, "[REDACTED]")
+        raise RuntimeError(f"{type(exc).__name__}: {message}") from None
     payload = response.json()
     if not isinstance(payload, dict):
         raise ValueError("Provider returned an unexpected JSON structure.")
