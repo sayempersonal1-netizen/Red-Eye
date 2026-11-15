@@ -4,12 +4,13 @@ A lightweight satellite-observation prototype focused initially on Bangladesh. T
 
 ## Current MVP
 
-- Query NASA FIRMS Area API for recent VIIRS detections over Bangladesh.
-- Filter detections by confidence and inspect acquisition time, coordinates, and fire radiative power (FRP).
+- Query NASA FIRMS Area API for recent Suomi-NPP, NOAA-20, and NOAA-21 VIIRS detections over Bangladesh; select one or compare multiple feeds in the same time window.
+- Filter detections by confidence and inspect acquisition time, coordinates, satellite/instrument, brightness temperatures (T4/T5), fire radiative power (FRP), day/night flag, scan, and track metadata when supplied.
+- Compare observation totals, mean FRP, and high-confidence counts by satellite feed. Cross-feed totals are sensor observations, not unique incident counts.
 - Refresh the NASA FIRMS response on demand; responses are otherwise cached for up to five minutes.
 - Display a NASA GIBS true-colour imagery layer over a base map, with a confidence-colour legend.
 - Review mean/peak FRP, FRP signal bands, daily detection counts, and approximate nearby-detection grid clusters.
-- See the latest observation timestamp returned by the selected feed.
+- See the latest observation timestamp across the selected feeds.
 - Export filtered detections as CSV.
 - Keep API keys out of source control.
 
@@ -54,7 +55,7 @@ The NASA Developer API key and OPIE key are reserved for later integrations; thi
 
 ## Next milestones
 
-1. Validate FIRMS retrieval and GIBS layer rendering.
+1. Validate multi-feed FIRMS retrieval and GIBS layer rendering against current NASA service documentation.
 2. Add historical date comparison and additional GIBS layers.
 3. Add user-selectable areas of interest and alert thresholds.
 4. Integrate additional data sources only after confirming their exact API endpoints and terms.
