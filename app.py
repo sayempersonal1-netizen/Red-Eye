@@ -93,7 +93,7 @@ with st.sidebar:
     elif workspace == "Monitor":
         section = st.selectbox(
             "Monitoring tools",
-            ["Asset registry", "Satellite intelligence"],
+            ["Asset registry", "Satellite intelligence", "Image comparison"],
             label_visibility="collapsed",
         )
         page = section
@@ -198,6 +198,70 @@ elif page == "Asset registry":
                 st.rerun()
     else:
         st.info("No assets registered yet.")
+
+elif page == "Image comparison":
+    import redeye_compare as image_compare
+
+    st.subheader("Historical image comparison")
+    st.write(
+        "Upload an older image and a newer image of the same site. RED EYE aligns small "
+        "positional shifts, calculates pixel differences and highlights changed areas. "
+        "This uses free, deterministic computer-vision mathematics—not a paid AI service."
+    )
+    st.warning(
+        "For meaningful results, use images of the same area, similar scale and season, "
+        "preferably orthorectified satellite images. Pixel differences can also reflect "
+        "clouds, shadows, water, vegetation, seasonal effects or sensor differences."
+    )
+    col_old, col_new = st.columns(2)
+    with col_old:
+        old_file = st.file_uploader("Older image", type=["png", "jpg", "jpeg", "tif", "tiff"], key="compare_old")
+    with col_new:
+        new_file = st.file_uploader("Newer image", type=["png", "jpg", "jpeg", "tif", "tiff"], key="compare_new")
+    threshold = st.slider(
+        "Change sensitivity", min_value=5, max_value=100, value=30,
+        help="A pixel is marked changed when its average RGB difference reaches this value.",
+    )
+    align_images = st.checkbox("Correct small image shifts automatically", value=True)
+    if st.button("Compare images", type="primary", disabled=not (old_file and new_file)):
+        try:
+            old_pixels = image_compare.decode_image(old_file)
+            new_pixels = image_compare.decode_image(new_file)
+            with st.spinner("Aligning images and calculating pixel differences…"):
+                result = image_compare.compare_images(old_pixels, new_pixels, threshold, align_images)
+            st.session_state["image_comparison_result"] = result
+            st.success("Image comparison complete.")
+        except Exception as exc:
+            st.error(f"Could not compare these images: {exc}")
+
+    result = st.session_state.get("image_comparison_result")
+    if result:
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Pixels flagged as changed", f"{result['changed_percent']:.2f}%")
+        m2.metric("Changed pixels", f"{result['changed_pixels']:,}")
+        m3.metric("Mean pixel difference", f"{result['mean_difference']:.1f} / 255")
+        if result["alignment_score"] is not None:
+            st.caption(f"Image alignment correlation score: {result['alignment_score']:.3f}")
+        else:
+            st.caption("Automatic alignment did not converge; comparison used the original framing.")
+        st.markdown("**Comparison outputs**")
+        v1, v2 = st.columns(2)
+        v1.image(result["old"], caption="Older image", use_container_width=True)
+        v2.image(result["new_aligned"], caption="Newer image (aligned)", use_container_width=True)
+        v3, v4 = st.columns(2)
+        v3.image(result["highlight"], caption="Changed pixels highlighted in red", use_container_width=True)
+        v4.image(result["difference"], caption="Pixel-difference intensity (contrast enhanced)", use_container_width=True)
+        st.image(result["overlay"], caption="50/50 image overlay", use_container_width=True)
+        st.download_button(
+            "Download change-highlight image",
+            data=__import__("io").BytesIO(__import__("PIL").Image.fromarray(result["highlight"]).tobytes()).getvalue()
+            if False else __import__("PIL").Image.fromarray(result["highlight"]).save,
+            file_name="red-eye-change-highlight.png",
+        )
+    st.caption(
+        "The changed-area percentage is a pixel statistic, not a percentage of facility area or proof of operational change. "
+        "Geospatial area calculations require georeferenced imagery and proper map-projection handling."
+    )
 
 elif page == "Satellite intelligence":
     st.subheader("Satellite imagery discovery")
