@@ -9,6 +9,7 @@ from streamlit_folium import st_folium
 import redeye_imagery as imagery
 import redeye_storage as storage
 import redeye_secrets as secrets_manager
+import redeye_opie
 
 st.set_page_config(page_title="RED EYE | Global Intelligence", page_icon="🌐", layout="wide")
 storage.init_db()
@@ -41,6 +42,11 @@ GIBS_LAYERS = {
     "MODIS Terra corrected reflectance": "MODIS_Terra_CorrectedReflectance_TrueColor",
     "MODIS Aqua corrected reflectance": "MODIS_Aqua_CorrectedReflectance_TrueColor",
 }
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def cached_opie_check(api_key):
+    return redeye_opie.ping(api_key)
 
 
 def asset_label(asset):
@@ -334,6 +340,23 @@ elif page == "API & integrations":
                 col_label.caption(f"Secret name: `{key_name}`")
 
     st.divider()
+    st.markdown("### OPIE Earth data connector")
+    opie_keys = secrets_manager.get_secret_values("OPIE_API_KEY")
+    if not opie_keys:
+        st.warning("OPIE key not configured. Add OPIE_API_KEY in Streamlit Secrets; RED EYE will detect it automatically.")
+    else:
+        opie_results = [cached_opie_check(key) for key in opie_keys]
+        working = sum(1 for result in opie_results if result.get("ok"))
+        if working:
+            st.success(f"OPIE authenticated: {working} of {len(opie_keys)} key(s) passed the automatic connection check.")
+        else:
+            st.error("OPIE key detected, but authentication did not succeed. Check the key and OPIE account access.")
+        with st.expander("OPIE connection diagnostics"):
+            for index, result in enumerate(opie_results, start=1):
+                st.write(f"Key {index}: {result.get('message', 'No diagnostic available')}")
+    st.caption("OPIE provides processed Earth-observation datasets and JSON APIs. The automatic check uses its documented authentication ping. Data-product endpoints will be enabled as their request formats and permitted use are implemented. OPIE fire products are not used.")
+    st.markdown("[OPIE API documentation](https://opie.earth/documentation/)")
+
     st.markdown("### How to add multiple API keys")
     st.markdown(
         "Open the app's **Manage app → Settings → Secrets** page in Streamlit Community Cloud. "
