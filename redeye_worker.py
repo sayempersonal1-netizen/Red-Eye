@@ -56,7 +56,9 @@ def run_cycle(lookback_days=30):
             results.append({"asset_id": asset["id"], "asset_name": asset["name"],
                             "error": "Collection failed; see worker logs."})
     alerts_created = screen_all_assets(assets)
-    return {"run_at": datetime.now(timezone.utc).isoformat(),
+    completed_at = datetime.now(timezone.utc).isoformat()
+    storage.update_worker_status("running", last_collection_at=completed_at, detail="Cross-source collection cycle completed")
+    return {"run_at": completed_at,
             "assets_processed": len(assets), "alerts_created": alerts_created,
             "results": results}
 
@@ -184,7 +186,9 @@ def run_raster_cycle():
             LOG.exception("Public STAC raster monitoring failed for %s", asset["name"])
             results.append({"asset_id": asset["id"], "error": "Public raster job failed; see worker logs."})
     alerts_created = screen_all_assets(assets)
-    return {"run_at": datetime.now(timezone.utc).isoformat(),
+    completed_at = datetime.now(timezone.utc).isoformat()
+    storage.update_worker_status("running", last_raster_at=completed_at, detail="Satellite raster cycle completed")
+    return {"run_at": completed_at,
             "assets_processed": len(assets), "alerts_created": alerts_created,
             "provider": "Sentinel Hub with public STAC fallback" if hub_configured else "Earth Search public STAC",
             "results": results}
@@ -206,6 +210,8 @@ def main():
     from apscheduler.schedulers.blocking import BlockingScheduler
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
     interval = max(60, int(os.getenv("REDEYE_MONITOR_INTERVAL_MINUTES", "1440")))
+    storage.init_db()
+    storage.update_worker_status("running", detail="Scheduler process starting")
     scheduler = BlockingScheduler(timezone="UTC")
     scheduler.add_job(run_cycle, "interval", minutes=interval,
                       id="global_asset_collection", max_instances=1,
