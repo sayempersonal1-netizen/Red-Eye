@@ -23,6 +23,30 @@ class StatisticalBaselineTests(unittest.TestCase):
         self.assertTrue(result["is_anomaly"])
         self.assertIsNone(result["robust_z_score"])
 
+    def test_zero_mad_nonconstant_baseline_uses_iqr_fallback(self):
+        result = score_series([0, 0, 0, 1, 2, 20])
+        self.assertTrue(result["ready"])
+        self.assertEqual(result["scale_method"], "IQR fallback")
+        self.assertTrue(result["is_anomaly"])
+
+    def test_non_finite_and_boolean_values_are_excluded(self):
+        result = score_series([1, 2, 3, 4, 5, float("nan"), float("inf"), True, 50])
+        self.assertEqual(result["sample_count"], 6)
+        self.assertEqual(result["latest_value"], 50)
+
+    def test_zero_baseline_returns_undefined_percent_change(self):
+        result = score_series([0, 0, 0, 0, 0, 4])
+        self.assertIsNone(result["percent_from_baseline"])
+        self.assertTrue(result["is_anomaly"])
+
+    def test_invalid_threshold_is_rejected(self):
+        with self.assertRaises(ValueError):
+            score_series([1, 2, 3, 4, 5, 6], z_threshold=0)
+
+    def test_invalid_minimum_baseline_is_rejected(self):
+        with self.assertRaises(ValueError):
+            score_series([1, 2, 3, 4, 5, 6], minimum_baseline=1)
+
 
 if __name__ == "__main__":
     unittest.main()
