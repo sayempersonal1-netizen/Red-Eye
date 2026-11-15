@@ -6,7 +6,10 @@ A lightweight satellite-observation prototype focused initially on Bangladesh. T
 
 - Query NASA FIRMS Area API for recent VIIRS detections over Bangladesh.
 - Filter detections by confidence and inspect acquisition time, coordinates, and fire radiative power (FRP).
-- Display a NASA GIBS true-colour imagery layer over a base map.
+- Refresh the NASA FIRMS response on demand; responses are otherwise cached for up to five minutes.
+- Display a NASA GIBS true-colour imagery layer over a base map, with a confidence-colour legend.
+- Review mean/peak FRP, FRP signal bands, daily detection counts, and approximate nearby-detection grid clusters.
+- See the latest observation timestamp returned by the selected feed.
 - Export filtered detections as CSV.
 - Keep API keys out of source control.
 
