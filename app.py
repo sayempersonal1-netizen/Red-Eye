@@ -140,7 +140,7 @@ with st.sidebar:
         section = st.selectbox("Monitoring tools", monitor_options, key="monitor_nav", label_visibility="collapsed")
         page = section
     else:
-        intelligence_options = ["Evidence & observations", "Cross-source data", "Portfolio intelligence", "Oil market intelligence", "Intelligence reports", "Alert centre", "API & integrations"]
+        intelligence_options = ["Global discovery", "Evidence & observations", "Cross-source data", "Portfolio intelligence", "Oil market intelligence", "Intelligence reports", "Alert centre", "API & integrations"]
         if requested_section in intelligence_options:
             st.session_state["intelligence_nav"] = requested_section
         section = st.selectbox("Intelligence tools", intelligence_options, key="intelligence_nav", label_visibility="collapsed")
@@ -507,6 +507,126 @@ if page == "Global overview":
             st.bar_chart(sector_data.set_index("Sector"))
         else:
             st.info("Sector coverage appears after assets are registered.")
+
+elif page == "Global discovery":
+    import redeye_global as global_engine
+    import plotly.graph_objects as go
+
+    st.title("Global discovery & open intelligence")
+    st.caption("ASSET-INDEPENDENT COLLECTION · AUTOMATIC DISCOVERY · GLOBAL ECONOMIC & MARITIME SIGNALS")
+    st.write("This workspace collects directly from connected APIs without requiring a saved asset. OpenStreetMap discovers mapped facilities and infrastructure; AISstream samples major shipping corridors; FRED and Alpha Vantage supply macroeconomic and commodity histories.")
+
+    if st.button("Run global collection now", type="primary", use_container_width=True):
+        with st.spinner("Collecting global infrastructure, vessel, economic and commodity intelligence…"):
+            st.session_state["global_discovery_result"] = global_engine.run_global_cycle(force=True)
+        st.rerun()
+    elif "global_discovery_result" not in st.session_state:
+        with st.spinner("Starting automatic global collection where providers are due…"):
+            st.session_state["global_discovery_result"] = global_engine.run_global_cycle(force=False)
+
+    global_result = st.session_state.get("global_discovery_result") or {}
+    discoveries = storage.list_global_discoveries(limit=10000)
+    global_observations = storage.list_global_observations(limit=10000)
+    osm_discoveries = [x for x in discoveries if "openstreetmap" in x.get("source", "").lower()]
+    ais_discoveries = [x for x in discoveries if "aisstream" in x.get("source", "").lower()]
+    metrics = st.columns(5)
+    metrics[0].metric("Discovered places", f"{len(osm_discoveries):,}")
+    metrics[1].metric("Vessel identities seen", f"{len(ais_discoveries):,}")
+    metrics[2].metric("Global economic records", f"{len(global_observations):,}")
+    metrics[3].metric("Data providers", "4")
+    metrics[4].metric("Registered assets required", "0")
+
+    st.markdown("### Latest global collection status")
+    provider_results = global_result.get("results") or []
+    if not provider_results:
+        try:
+            provider_results = json.loads(storage.get_global_scan_state("last_provider_results", "[]"))
+        except (TypeError, ValueError):
+            provider_results = []
+    if provider_results:
+        status_rows = [{
+            "Provider": item.get("provider"),
+            "Status": item.get("status"),
+            "New / updated records": item.get("records", item.get("new_or_updated", item.get("vessels_saved", item.get("discovered", 0)))),
+            "Scope": item.get("region") or item.get("tile") or item.get("quota_note") or item.get("coverage_note") or "",
+            "Details": "; ".join(item.get("errors", [])) or item.get("error", ""),
+        } for item in provider_results]
+        st.dataframe(pd.DataFrame(status_rows), use_container_width=True, hide_index=True)
+    else:
+        st.info("No global collection cycle has completed yet. The first cycle starts automatically when this workspace is opened.")
+
+    st.divider()
+    st.markdown("### Discovered global locations & live vessel positions")
+    if discoveries:
+        fig = go.Figure()
+        for source_name, group in pd.DataFrame(discoveries).groupby("source"):
+            fig.add_trace(go.Scattergeo(
+                lon=group["longitude"], lat=group["latitude"],
+                text=group["name"].astype(str) + "<br>" + group["category"].astype(str) + "<br>" + group["region"].astype(str),
+                name=source_name, mode="markers",
+                marker={"size": 5 if "AISstream" in source_name else 7, "opacity": 0.72},
+                hovertemplate="%{text}<extra></extra>",
+            ))
+        fig.update_layout(
+            height=540, margin={"l": 0, "r": 0, "t": 12, "b": 0},
+            paper_bgcolor="#0c1a28", plot_bgcolor="#0c1a28",
+            font={"color": "#edf3fb"},
+            geo={"projection": {"type": "natural earth"},
+                 "showland": True, "landcolor": "#1b2a3c",
+                 "showocean": True, "oceancolor": "#091522",
+                 "showcountries": True, "countrycolor": "#35485d",
+                 "showcoastlines": True, "coastlinecolor": "#536a80"},
+            legend={"orientation": "h", "y": -0.08},
+        )
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": True, "scrollZoom": False})
+        discovery_frame = pd.DataFrame([{
+            "Name": x.get("name"), "Category": x.get("category"),
+            "Source": x.get("source"), "Region / scan tile": x.get("region"),
+            "Latitude": x.get("latitude"), "Longitude": x.get("longitude"),
+            "Last observed": x.get("observed_at"),
+            "Source reference": (x.get("metadata") or {}).get("source_url", ""),
+            "Verification": (x.get("metadata") or {}).get("verification", "Mapped / provider-reported candidate"),
+        } for x in discoveries])
+        search = st.text_input("Search discovered entities", placeholder="Port, factory, airport, vessel, country…", key="global_discovery_search")
+        if search.strip():
+            mask = discovery_frame.astype(str).apply(lambda col: col.str.contains(search.strip(), case=False, na=False)).any(axis=1)
+            discovery_frame = discovery_frame[mask]
+        st.dataframe(discovery_frame.head(2000), use_container_width=True, hide_index=True, height=420)
+        st.download_button("Export global discoveries CSV", discovery_frame.to_csv(index=False).encode("utf-8"), "red-eye-global-discoveries.csv", "text/csv")
+    else:
+        st.info("The global discovery catalogue is empty until the first successful OpenStreetMap or AISstream scan. No asset registration is required.")
+
+    st.divider()
+    st.markdown("### Global economic & commodity intelligence")
+    if global_observations:
+        market_frame = pd.DataFrame([{
+            "Observed": x.get("observed_at"), "Provider": x.get("source"),
+            "Series": x.get("metric"), "Value": x.get("value"),
+            "Unit": x.get("unit"), "Region": x.get("region"),
+            "Description": (x.get("metadata") or {}).get("description", ""),
+        } for x in global_observations])
+        provider_filter = st.multiselect("Market data providers", sorted(market_frame["Provider"].dropna().unique()), default=sorted(market_frame["Provider"].dropna().unique()), key="global_market_provider_filter")
+        visible_market = market_frame[market_frame["Provider"].isin(provider_filter)]
+        st.dataframe(visible_market.head(3000), use_container_width=True, hide_index=True, height=420)
+        st.download_button("Export global market observations CSV", visible_market.to_csv(index=False).encode("utf-8"), "red-eye-global-market.csv", "text/csv")
+        series_names = sorted(visible_market["Series"].dropna().unique().tolist())
+        if series_names:
+            selected_series = st.selectbox("Market series chart", series_names, key="global_market_series")
+            chart = visible_market[visible_market["Series"] == selected_series].copy()
+            chart["Observed"] = pd.to_datetime(chart["Observed"], errors="coerce", utc=True)
+            chart = chart.dropna(subset=["Observed"]).sort_values("Observed")
+            if not chart.empty:
+                st.line_chart(chart.set_index("Observed")["Value"], use_container_width=True)
+    else:
+        st.info("FRED and Alpha Vantage records will appear here automatically after successful API collection.")
+
+    st.divider()
+    st.markdown("### Coverage and data limitations")
+    st.write("- **OpenStreetMap:** incremental scan of the world in bounded tiles. Discovery speed depends on worker uptime and community mapping completeness; candidates are not independently verified.")
+    st.write("- **AISstream:** rotating live samples across major shipping corridors. It is not a complete historical archive or a continuous full-planet feed; vessel reports depend on AIS broadcasts and the API plan.")
+    st.write("- **FRED:** a broad selected set of economic and foreign-exchange series, not every series in the FRED catalogue and not facility-level measurements.")
+    st.write("- **Alpha Vantage:** rotating commodity series within conservative request limits; provider plan and quota restrictions apply.")
+    st.write("- **Autonomous operation:** the scheduled worker must be running with the same database and API secrets. Opening this page can start a due collection cycle, but the dashboard alone cannot run continuously while closed.")
 
 elif page == "Asset registry":
     st.title("Asset directory")
