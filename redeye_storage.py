@@ -18,6 +18,7 @@ class _PostgresConnection:
     @staticmethod
     def _sql(query):
         statement = query.replace("?", "%s")
+        statement = statement.replace(" COLLATE NOCASE", "")
         ignore = statement.lstrip().upper().startswith("INSERT OR IGNORE INTO")
         if ignore:
             statement = statement.replace("INSERT OR IGNORE INTO", "INSERT INTO", 1)
@@ -28,10 +29,56 @@ class _PostgresConnection:
     def execute(self, query, params=()):
         return self.connection.execute(self._sql(query), params)
 
+    @staticmethod
+    def _split_script(script):
+        """Split SQL statements without breaking quoted strings or dollar-quoted PL/pgSQL."""
+        statements, buffer = [], []
+        single = double = False
+        dollar_tag = None
+        index = 0
+        while index < len(script):
+            if dollar_tag:
+                if script.startswith(dollar_tag, index):
+                    buffer.append(dollar_tag)
+                    index += len(dollar_tag)
+                    dollar_tag = None
+                    continue
+            elif not single and not double and script[index] == "$":
+                end = script.find("$", index + 1)
+                if end != -1:
+                    tag = script[index:end + 1]
+                    if tag == "$$" or (tag[1:-1].replace("_", "a").isalnum()):
+                        dollar_tag = tag
+                        buffer.append(tag)
+                        index = end + 1
+                        continue
+            char = script[index]
+            if not dollar_tag:
+                if char == "'" and not double:
+                    if single and index + 1 < len(script) and script[index + 1] == "'":
+                        buffer.extend([char, script[index + 1]])
+                        index += 2
+                        continue
+                    single = not single
+                elif char == '"' and not single:
+                    double = not double
+                elif char == ";" and not single and not double:
+                    statement = "".join(buffer).strip()
+                    if statement:
+                        statements.append(statement)
+                    buffer = []
+                    index += 1
+                    continue
+            buffer.append(char)
+            index += 1
+        tail = "".join(buffer).strip()
+        if tail:
+            statements.append(tail)
+        return statements
+
     def executescript(self, script):
-        for statement in script.split(";"):
-            if statement.strip():
-                self.connection.execute(statement)
+        for statement in self._split_script(script):
+            self.connection.execute(statement)
 
     def commit(self):
         self.connection.commit()
