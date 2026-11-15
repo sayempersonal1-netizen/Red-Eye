@@ -43,6 +43,34 @@ class RasterTests(unittest.TestCase):
         self.assertEqual(scene["metadata"]["masked_pixel_count"], 128)
         self.assertIn("SCL", raster.EVALSCRIPT)
 
+    def test_public_stac_cog_reprojection_scaling_and_scl_mask(self):
+        with tempfile.TemporaryDirectory() as folder:
+            assets = {}
+            for name, raw_value in (("red", 2000), ("green", 3000), ("blue", 1000),
+                                    ("nir", 6000), ("swir16", 2500)):
+                path = Path(folder) / f"{name}.tif"
+                with rasterio.open(path, "w", driver="GTiff", width=32, height=32,
+                    count=1, dtype="uint16", crs="EPSG:4326",
+                    transform=from_bounds(90, 23, 91, 24, 32, 32)) as dataset:
+                    dataset.write(np.full((32, 32), raw_value, dtype=np.uint16), 1)
+                assets[name] = {"href": str(path), "raster:bands": [{"scale": 0.0001, "offset": 0}]}
+            qa_path = Path(folder) / "scl.tif"
+            qa = np.full((32, 32), 4, dtype=np.uint8)
+            qa[:4, :] = 9
+            with rasterio.open(qa_path, "w", driver="GTiff", width=32, height=32,
+                count=1, dtype="uint8", crs="EPSG:4326",
+                transform=from_bounds(90, 23, 91, 24, 32, 32)) as dataset:
+                dataset.write(qa, 1)
+            assets["scl"] = {"href": str(qa_path)}
+            item = {"id": "public-scene-1", "collection": "sentinel-2-l2a",
+                    "properties": {"datetime": "2026-11-01T10:00:00Z", "eo:cloud_cover": 5},
+                    "assets": assets}
+            scene = raster.fetch_stac_scene(item, [90, 23, 91, 24], width=32, height=32)
+            self.assertEqual(scene["crs"], "EPSG:3857")
+            self.assertAlmostEqual(float(np.nanmedian(scene["bands"]["red"])), 0.2, places=3)
+            self.assertEqual(scene["metadata"]["valid_pixel_count"], 28 * 32)
+            self.assertTrue(scene["metadata"]["qa_mask_available"])
+
     def test_analyze_and_compare_indices(self):
         def make_scene(nir):
             bands = {"red": np.full((32, 32), 0.2), "green": np.full((32, 32), 0.3),
