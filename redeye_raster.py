@@ -75,6 +75,7 @@ def fetch_multispectral(token, bbox, observation_date, window_days=3,
     valid = np.isfinite(bands[:5]).all(axis=0)
     valid &= np.isin(scl, [4, 5, 6])
     valid &= (red >= 0) & (green >= 0) & (blue >= 0) & (nir_band >= 0) & (swir >= 0)
+    valid_fraction = float(valid.mean()) if valid.size else 0.0
     return {
         "bands": {"red": red, "green": green, "blue": blue, "nir": nir_band, "swir": swir},
         "scl": scl, "valid_mask": valid, "transform": transform, "crs": crs,
