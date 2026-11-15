@@ -50,6 +50,21 @@ class GlobalDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["promoted"], 0)
         add_asset.assert_not_called()
 
+    def test_promotes_named_tagged_facility_with_unclassified_category(self):
+        discovery = {
+            "external_id": "way/456", "name": "Example Infrastructure Site",
+            "category": "man_made=works", "latitude": 12.0, "longitude": 34.0,
+            "metadata": {"tags": {"man_made": "works"}},
+        }
+        with patch("redeye_global.storage.list_global_discoveries", return_value=[discovery]), \
+             patch("redeye_global.storage.list_assets", return_value=[]), \
+             patch("redeye_global.storage.add_asset", return_value="candidate-1") as add_asset:
+            result = redeye_global.promote_osm_discoveries(limit=1)
+        self.assertEqual(result["asset_ids"], ["candidate-1"])
+        payload = add_asset.call_args.args[0]
+        self.assertEqual(payload["sector"], "Infrastructure & environment")
+        self.assertEqual(payload["asset_type"], "Mapped facility candidate")
+
     def test_skips_existing_target_at_same_name_and_location(self):
         discovery = {
             "name": "Existing Refinery", "latitude": 25.0, "longitude": 50.0,
