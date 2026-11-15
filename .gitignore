@@ -1,1 +1,11 @@
-__pycache__/\n*.py[cod]\n.venv/\nvenv/\n.env\n.streamlit/secrets.toml\n.DS_Store\n\ndata/\n*.sqlite\n*.sqlite3\n*.db\n
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.streamlit/secrets.toml
+.DS_Store
+data/
+*.sqlite
+*.sqlite3
+*.db
