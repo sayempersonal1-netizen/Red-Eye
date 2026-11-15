@@ -1,4 +1,7 @@
 from datetime import date, timedelta
+from io import BytesIO
+
+from PIL import Image
 
 import folium
 import pandas as pd
@@ -252,11 +255,13 @@ elif page == "Image comparison":
         v3.image(result["highlight"], caption="Changed pixels highlighted in red", use_container_width=True)
         v4.image(result["difference"], caption="Pixel-difference intensity (contrast enhanced)", use_container_width=True)
         st.image(result["overlay"], caption="50/50 image overlay", use_container_width=True)
+        highlight_buffer = BytesIO()
+        Image.fromarray(result["highlight"]).save(highlight_buffer, format="PNG")
         st.download_button(
             "Download change-highlight image",
-            data=__import__("io").BytesIO(__import__("PIL").Image.fromarray(result["highlight"]).tobytes()).getvalue()
-            if False else __import__("PIL").Image.fromarray(result["highlight"]).save,
+            data=highlight_buffer.getvalue(),
             file_name="red-eye-change-highlight.png",
+            mime="image/png",
         )
     st.caption(
         "The changed-area percentage is a pixel statistic, not a percentage of facility area or proof of operational change. "
