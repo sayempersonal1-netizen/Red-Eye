@@ -146,7 +146,7 @@ with st.sidebar:
         section = st.selectbox("Monitoring tools", monitor_options, key="monitor_nav", label_visibility="collapsed")
         page = section
     else:
-        intelligence_options = ["Evidence & observations", "Cross-source data", "Oil market intelligence", "Intelligence reports", "Alert centre", "API & integrations"]
+        intelligence_options = ["Evidence & observations", "Cross-source data", "Portfolio intelligence", "Oil market intelligence", "Intelligence reports", "Alert centre", "API & integrations"]
         if requested_section in intelligence_options:
             st.session_state["intelligence_nav"] = requested_section
         section = st.selectbox("Intelligence tools", intelligence_options, key="intelligence_nav", label_visibility="collapsed")
@@ -1691,6 +1691,102 @@ elif page == "Alert centre":
                 st.rerun()
     else:
         st.info("No alerts match this filter. Generate an intelligence report after enough observations have accumulated.")
+
+elif page == "Portfolio intelligence":
+    import redeye_portfolio_intelligence as portfolio_engine
+
+    st.subheader("Portfolio intelligence")
+    st.caption("CROSS-ASSET REVIEW QUEUE  /  EVIDENCE COVERAGE  /  REPEATED STATISTICAL SIGNALS")
+    st.write("A portfolio-wide view of what has evidence, what needs analyst review, where coverage is thin, and whether similar statistical deviations appear across multiple monitored assets.")
+    if not assets:
+        st.info("Register assets to build a portfolio intelligence view.")
+    else:
+        with st.spinner("Synthesising stored evidence across monitored assets…"):
+            external_by_asset = {}
+            scenes_by_asset = {}
+            notes_by_asset = {}
+            alerts_by_asset = {}
+            for item in assets:
+                aid = item["id"]
+                external_by_asset[aid] = storage.list_external_observations(asset_id=aid, limit=5000)
+                scenes_by_asset[aid] = storage.list_scenes(asset_id=aid, limit=2000)
+                notes_by_asset[aid] = storage.list_observations(asset_id=aid)
+                alerts_by_asset[aid] = storage.list_alerts(asset_id=aid, limit=1000)
+            portfolio = portfolio_engine.build_portfolio_brief(
+                assets, external_by_asset, scenes_by_asset, notes_by_asset, alerts_by_asset,
+            )
+        summary = portfolio["portfolio"]
+        k1, k2, k3, k4, k5 = st.columns(5)
+        k1.metric("Monitored assets", f"{summary['assets']:,}")
+        k2.metric("Assets with evidence", f"{summary['assets_with_evidence']:,}")
+        k3.metric("Open candidate alerts", f"{summary['open_candidate_alerts']:,}")
+        k4.metric("Statistical deviations", f"{summary['statistical_deviations']:,}")
+        k5.metric("External data sources", f"{summary['distinct_external_sources']:,}")
+        st.divider()
+        st.markdown("### Analyst review queue")
+        st.caption("Priority is a transparent triage score based on existing open-alert severity and statistical deviations. It is not an incident probability or a measure of business performance.")
+        queue = portfolio["review_queue"]
+        queue_frame = pd.DataFrame([{
+            "Asset": x["asset"], "Sector": x["sector"], "Location": x["location"],
+            "Review index": x["review_priority_index"],
+            "Open alerts": x["open_alerts"], "Deviations": x["anomalies"],
+            "Data quality": f"{x['data_quality_percent']}%",
+            "Evidence age (days)": x["evidence_age_days"] if x["evidence_age_days"] is not None else "No evidence",
+            "Sources": x["source_count"], "Satellite scenes": x["satellite_scenes"],
+            "Measurements": x["external_records"],
+        } for x in queue])
+        priority_filter = st.selectbox("Queue view", ["All assets", "Needs review (index > 0)", "Evidence gaps (no records)"], key="portfolio_queue_filter")
+        if priority_filter == "Needs review (index > 0)":
+            queue_frame = queue_frame[queue_frame["Review index"] > 0]
+        elif priority_filter == "Evidence gaps (no records)":
+            queue_frame = queue_frame[queue_frame["Evidence age (days)"] == "No evidence"]
+        st.dataframe(queue_frame, use_container_width=True, hide_index=True, height=420)
+        selected_asset_name = st.selectbox("Inspect asset evidence", [x["asset"] for x in queue], key="portfolio_inspect_asset")
+        selected_item = next(x for x in queue if x["asset"] == selected_asset_name)
+        with st.expander("Why is this asset ranked here?"):
+            st.write(f"**Review index: {selected_item['review_priority_index']} / 100**")
+            st.write(f"- Open-alert contribution: {selected_item['priority_basis']['open_alert_points']} points")
+            st.write(f"- Statistical-deviation contribution: {selected_item['priority_basis']['statistical_deviation_points']} points")
+            st.write(f"- Data quality checklist: {selected_item['data_quality_percent']}%")
+            st.write(f"- Latest stored evidence: {selected_item['latest_evidence_utc'] or 'None'}")
+            st.write("This is a workflow prioritisation aid only. It does not indicate that the asset is disrupted, expanding, contracting or otherwise operationally abnormal.")
+            st.markdown("**Quality checks**")
+            st.dataframe(pd.DataFrame(selected_item["quality_checks"]), use_container_width=True, hide_index=True)
+        st.divider()
+        left, right = st.columns([1.1, 1])
+        with left:
+            st.markdown("### Sector evidence coverage")
+            if portfolio["sector_coverage"]:
+                st.dataframe(pd.DataFrame(portfolio["sector_coverage"]), use_container_width=True, hide_index=True)
+            else:
+                st.info("No sector evidence available.")
+        with right:
+            st.markdown("### Repeated cross-asset deviations")
+            if portfolio["cross_asset_anomaly_clusters"]:
+                st.dataframe(pd.DataFrame([{
+                    "Metric": x["metric"], "Unit": x["unit"], "Assets affected": x["asset_count"],
+                } for x in portfolio["cross_asset_anomaly_clusters"]]), use_container_width=True, hide_index=True)
+                st.caption("Repeated metric deviations are research leads. They do not establish a shared cause.")
+            else:
+                st.info("No repeated same-metric statistical deviations across multiple assets were identified in the current stored data.")
+        st.divider()
+        st.markdown("### Evidence coverage by asset")
+        st.dataframe(pd.DataFrame([{
+            "Asset": x["asset"], "External records": x["external_records"],
+            "Scenes": x["satellite_scenes"], "Analyst notes": x["analyst_evidence"],
+            "Distinct sources": x["source_count"], "Latest evidence (UTC)": x["latest_evidence_utc"] or "None",
+        } for x in queue]), use_container_width=True, hide_index=True)
+        st.download_button(
+            "Export portfolio intelligence brief (JSON)",
+            json.dumps(portfolio, indent=2, ensure_ascii=False, default=str).encode("utf-8"),
+            "red-eye-portfolio-intelligence.json", "application/json",
+        )
+        st.caption("Generated " + portfolio["generated_at_utc"] + " · Built only from evidence currently stored in RED EYE.")
+    st.markdown("### Interpretation rules")
+    st.write("- Evidence counts measure data availability, not physical activity.")
+    st.write("- Statistical deviations are candidates for review, not confirmed events.")
+    st.write("- Macro, weather and commodity observations retain their provider-level scope; they are not automatically attributed to a specific facility.")
+    st.write("- Empty evidence is a coverage gap, not proof that an asset is inactive.")
 
 elif page == "Oil market intelligence":
     import redeye_data as market_data
