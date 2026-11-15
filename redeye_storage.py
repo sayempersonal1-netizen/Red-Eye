@@ -229,6 +229,43 @@ def init_db():
             last_raster_at TEXT NOT NULL DEFAULT '',
             detail TEXT NOT NULL DEFAULT ''
         );
+        CREATE TABLE IF NOT EXISTS global_observations (
+            id TEXT PRIMARY KEY,
+            source TEXT NOT NULL,
+            observed_at TEXT NOT NULL,
+            metric TEXT NOT NULL,
+            value REAL NOT NULL,
+            unit TEXT NOT NULL DEFAULT '',
+            region TEXT NOT NULL DEFAULT 'Global',
+            metadata_json TEXT NOT NULL DEFAULT '{}',
+            ingested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(source, observed_at, metric, region, metadata_json)
+        );
+        CREATE INDEX IF NOT EXISTS idx_global_observations_source_date
+            ON global_observations(source, observed_at);
+        CREATE TABLE IF NOT EXISTS global_discoveries (
+            id TEXT PRIMARY KEY,
+            source TEXT NOT NULL,
+            external_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT '',
+            latitude REAL NOT NULL,
+            longitude REAL NOT NULL,
+            observed_at TEXT NOT NULL,
+            region TEXT NOT NULL DEFAULT '',
+            metadata_json TEXT NOT NULL DEFAULT '{}',
+            ingested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(source, external_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_global_discoveries_geo
+            ON global_discoveries(latitude, longitude);
+        CREATE INDEX IF NOT EXISTS idx_global_discoveries_source
+            ON global_discoveries(source, observed_at);
+        CREATE TABLE IF NOT EXISTS global_scan_state (
+            state_key TEXT PRIMARY KEY,
+            state_value TEXT NOT NULL,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
         """)
         if _database_url():
             db.execute("CREATE EXTENSION IF NOT EXISTS postgis")
@@ -408,6 +445,115 @@ def list_external_observations(asset_id=None, source=None, limit=1000):
     for row in rows:
         row["metadata"] = json.loads(row.pop("metadata_json") or "{}")
     return rows
+
+
+
+def save_global_observations(source, rows, region="Global"):
+    """Persist provider observations without requiring a registered asset."""
+    saved = 0
+    with connect() as db:
+        for row in rows or []:
+            try:
+                value = float(row["value"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not row.get("observed_at") or not row.get("metric"):
+                continue
+            metadata = json.dumps(row.get("metadata") or {}, sort_keys=True, default=str)
+            db.execute(
+                """INSERT INTO global_observations
+                (id,source,observed_at,metric,value,unit,region,metadata_json)
+                VALUES (?,?,?,?,?,?,?,?)
+                ON CONFLICT(source,observed_at,metric,region,metadata_json)
+                DO UPDATE SET value=excluded.value, unit=excluded.unit""",
+                (str(uuid4()), str(source), str(row["observed_at"]),
+                 str(row["metric"]), value, str(row.get("unit") or ""),
+                 str(region or "Global"), metadata),
+            )
+            saved += 1
+    return saved
+
+
+def list_global_observations(source=None, limit=5000):
+    query = "SELECT * FROM global_observations"
+    params = []
+    if source:
+        query += " WHERE source=?"
+        params.append(source)
+    query += " ORDER BY observed_at DESC, ingested_at DESC LIMIT ?"
+    params.append(int(limit))
+    with connect() as db:
+        rows = [dict(row) for row in db.execute(query, params)]
+    for row in rows:
+        row["metadata"] = json.loads(row.pop("metadata_json") or "{}")
+    return rows
+
+
+def save_global_discoveries(source, features):
+    """Upsert discovered real-world entities independently of the manual asset registry."""
+    saved = 0
+    with connect() as db:
+        for item in features or []:
+            try:
+                lat, lon = float(item["latitude"]), float(item["longitude"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                continue
+            external_id = str(item.get("external_id") or "")
+            if not external_id:
+                continue
+            metadata = json.dumps(item.get("metadata") or {}, sort_keys=True, default=str)
+            db.execute(
+                """INSERT INTO global_discoveries
+                (id,source,external_id,name,category,latitude,longitude,observed_at,region,metadata_json)
+                VALUES (?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(source,external_id) DO UPDATE SET
+                  name=excluded.name, category=excluded.category,
+                  latitude=excluded.latitude, longitude=excluded.longitude,
+                  observed_at=excluded.observed_at, region=excluded.region,
+                  metadata_json=excluded.metadata_json""",
+                (str(uuid4()), str(source), external_id,
+                 str(item.get("name") or "Unnamed discovered entity"),
+                 str(item.get("category") or ""), lat, lon,
+                 str(item.get("observed_at") or ""),
+                 str(item.get("region") or ""), metadata),
+            )
+            saved += 1
+    return saved
+
+
+def list_global_discoveries(source=None, limit=10000):
+    query = "SELECT * FROM global_discoveries"
+    params = []
+    if source:
+        query += " WHERE source=?"
+        params.append(source)
+    query += " ORDER BY observed_at DESC, name COLLATE NOCASE LIMIT ?"
+    params.append(int(limit))
+    with connect() as db:
+        rows = [dict(row) for row in db.execute(query, params)]
+    for row in rows:
+        row["metadata"] = json.loads(row.pop("metadata_json") or "{}")
+    return rows
+
+
+def get_global_scan_state(key, default="0"):
+    with connect() as db:
+        row = db.execute("SELECT state_value FROM global_scan_state WHERE state_key=?", (str(key),)).fetchone()
+        return str(row["state_value"]) if row else str(default)
+
+
+def set_global_scan_state(key, value):
+    with connect() as db:
+        db.execute(
+            """INSERT INTO global_scan_state(state_key,state_value,updated_at)
+               VALUES (?,?,CURRENT_TIMESTAMP)
+               ON CONFLICT(state_key) DO UPDATE SET
+                 state_value=excluded.state_value, updated_at=CURRENT_TIMESTAMP""",
+            (str(key), str(value)),
+        )
+
 
 
 def seed_starter_assets():
