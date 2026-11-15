@@ -22,6 +22,10 @@ Global commercial, industrial, economic, environmental and logistical intelligen
 
 `redeye_intelligence.py` synthesizes asset reports, checks coordinate/timestamp/numeric/provenance/freshness quality, groups metrics by source and series, and applies the robust median/MAD screening engine. Reports are downloadable as Markdown and JSON. Forecast records are excluded from observed-data freshness and future-observation integrity checks.
 
+## Multispectral analysis foundation
+
+`redeye_vision.py` implements deterministic NDVI vegetation, NDWI water and NDBI built-up indices, valid-pixel masking, index summaries and two-date spectral change statistics. It requires calibrated, co-registered band arrays and a valid-pixel mask supplied by a raster ingestion stage; the current public STAC catalogue integration does not yet download and prepare these full-resolution bands automatically.
+
 ## Explicit production gaps
 
 The current hosted single-instance Streamlit/SQLite deployment is not a production-grade global monitoring backend. Durable multi-user operation requires managed PostgreSQL/PostGIS, object storage for raster assets, a persistent job queue and scheduler, worker services, authentication/authorization, monitoring/observability, backups and deployment secrets. Full-resolution raster download, cloud masking, geospatial co-registration, sector-specific computer vision, complete OPIE product integration, event correlation and outbound alert delivery remain unfinished.
