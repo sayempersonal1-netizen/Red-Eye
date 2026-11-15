@@ -13,6 +13,7 @@ from redeye_globe import build_globe_figure
 import redeye_imagery as imagery
 import redeye_storage as storage
 import importlib
+from concurrent.futures import ThreadPoolExecutor
 
 # Streamlit Cloud can hot-pull app.py while retaining an already-imported helper module.
 # Reload storage from the checked-out repository so newly added storage APIs are available.
@@ -20,6 +21,22 @@ storage = importlib.reload(storage)
 import redeye_secrets as secrets_manager
 import redeye_opie
 import redeye_sentinelhub as sentinelhub
+
+
+@st.cache_resource
+def global_collection_executor():
+    """Keep one lightweight background collector for the Streamlit process."""
+    return ThreadPoolExecutor(max_workers=1, thread_name_prefix="redeye-global")
+
+
+def queue_global_collection(force=False):
+    """Schedule provider I/O without blocking the dashboard render."""
+    import redeye_global as global_engine
+    future = st.session_state.get("global_collection_future")
+    if future is None or future.done():
+        future = global_collection_executor().submit(global_engine.run_global_cycle, force=force)
+        st.session_state["global_collection_future"] = future
+    return future
 
 st.set_page_config(page_title="RED EYE | Global Intelligence", page_icon="🌐", layout="wide")
 storage.init_db()
@@ -155,13 +172,19 @@ with st.sidebar:
     st.caption(f"{len(assets)} assets · {len(scenes)} scenes · {len(observations)} evidence records")
 
 if page == "Global overview":
-    # Kick off any due asset-independent providers automatically on normal app entry.
-    # The global engine enforces provider-specific cooldowns and does not need asset IDs.
-    import redeye_global as global_engine
+    # Start due global collection in the background so provider timeouts never
+    # hold the entire dashboard at its introductory header.
     try:
-        global_engine.run_global_cycle(force=False)
-    except Exception:
-        pass
+        collection_future = queue_global_collection(force=False)
+        if collection_future.done():
+            try:
+                st.session_state["global_discovery_result"] = collection_future.result()
+            except Exception as exc:
+                st.session_state["global_collection_error"] = f"{type(exc).__name__}: {exc}"
+        else:
+            st.info("Global API collection is running in the background. The dashboard remains available while providers respond.")
+    except Exception as exc:
+        st.warning(f"Global collection could not be scheduled: {type(exc).__name__}: {exc}")
     external_records = storage.list_external_observations(limit=5000)
     alerts = storage.list_alerts(limit=1000)
     raster_products = storage.list_raster_products(limit=500)
@@ -578,12 +601,21 @@ elif page == "Global discovery":
     st.write("This workspace collects directly from connected APIs without requiring a saved asset. OpenStreetMap discovers mapped facilities and infrastructure; AISstream samples major shipping corridors; FRED and Alpha Vantage supply macroeconomic and commodity histories.")
 
     if st.button("Run global collection now", type="primary", use_container_width=True):
-        with st.spinner("Collecting global infrastructure, vessel, economic and commodity intelligence…"):
-            st.session_state["global_discovery_result"] = global_engine.run_global_cycle(force=True)
-        st.rerun()
-    elif "global_discovery_result" not in st.session_state:
-        with st.spinner("Starting automatic global collection where providers are due…"):
-            st.session_state["global_discovery_result"] = global_engine.run_global_cycle(force=False)
+        future = queue_global_collection(force=True)
+        st.session_state.pop("global_collection_error", None)
+    else:
+        future = queue_global_collection(force=False)
+
+    if future.done():
+        try:
+            st.session_state["global_discovery_result"] = future.result()
+            st.session_state.pop("global_collection_error", None)
+        except Exception as exc:
+            st.session_state["global_collection_error"] = f"{type(exc).__name__}: {exc}"
+    else:
+        st.info("Collection is running in the background; this page will continue to show saved records without waiting for slow providers.")
+    if st.session_state.get("global_collection_error"):
+        st.warning("Last collection task reported: " + st.session_state["global_collection_error"])
 
     global_result = st.session_state.get("global_discovery_result") or {}
     discoveries = storage.list_global_discoveries(limit=10000)
