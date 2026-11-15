@@ -122,7 +122,7 @@ with st.sidebar:
     else:
         section = st.selectbox(
             "Intelligence tools",
-            ["Evidence & observations", "Cross-source data", "API & integrations"],
+            ["Evidence & observations", "Cross-source data", "Intelligence reports", "API & integrations"],
             label_visibility="collapsed",
         )
         page = section
@@ -834,6 +834,72 @@ elif page == "Cross-source data":
             )
         else:
             st.info("No cross-source observations saved for this asset yet.")
+
+elif page == "Intelligence reports":
+    import redeye_intelligence as intelligence
+
+    st.subheader("Asset intelligence reports")
+    st.write("Build reproducible, evidence-first reports from registered assets, satellite scene metadata, external measurements and manually logged evidence.")
+    if not assets:
+        st.info("Register an asset before generating an intelligence report.")
+    else:
+        report_asset_label = st.selectbox(
+            "Report subject", [asset_label(item) for item in assets], key="report_asset",
+        )
+        report_asset = next(item for item in assets if asset_label(item) == report_asset_label)
+        report_external = storage.list_external_observations(asset_id=report_asset["id"], limit=5000)
+        report_scenes = storage.list_scenes(asset_id=report_asset["id"], limit=2000)
+        report_observations = storage.list_observations(asset_id=report_asset["id"])
+        report = intelligence.build_asset_report(
+            report_asset, report_external, report_scenes, report_observations,
+        )
+        st.caption(f"Generated {report['generated_at']} · UTC")
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("External measurements", report["counts"]["external_measurements"])
+        m2.metric("Satellite scenes", report["counts"]["satellite_scenes"])
+        m3.metric("Evidence records", report["counts"]["manual_evidence"])
+        m4.metric("Data quality checks", f"{report['quality']['passed']}/{report['quality']['total']}")
+        st.progress(report["quality"]["quality_percent"] / 100, text=f"Data quality checklist: {report['quality']['quality_percent']}%")
+        st.markdown("### Data quality and provenance")
+        st.dataframe(pd.DataFrame(report["quality"]["checks"]), use_container_width=True, hide_index=True)
+        st.markdown("### Statistical anomaly screening")
+        if report["metric_analysis"]:
+            analysis_frame = pd.DataFrame([{
+                "Source": item["source"], "Metric": item["metric"],
+                "Latest value": item["latest_value"], "Unit": item["unit"],
+                "Robust z-score": item["robust_z_score"],
+                "Change from baseline (%)": item["percent_from_baseline"],
+                "Status": item["status"], "Samples": item["sample_count"],
+            } for item in report["metric_analysis"]])
+            st.dataframe(analysis_frame, use_container_width=True, hide_index=True)
+            if report["anomalies"]:
+                st.warning(f"{len(report['anomalies'])} statistical deviation(s) require review. These are screening signals, not verified events.")
+            else:
+                st.success("No statistical outliers detected in series with sufficient history.")
+        else:
+            st.info("Not enough historical observations yet. Each metric needs at least six valid observations for the current baseline method.")
+        st.markdown("### Source coverage")
+        if report["source_counts"]:
+            st.dataframe(pd.DataFrame([{"Source": source, "Records": count} for source, count in sorted(report["source_counts"].items())]), use_container_width=True, hide_index=True)
+        else:
+            st.info("No external provider records are stored for this asset yet.")
+        st.markdown("### Interpretation safeguards")
+        st.info(report["interpretation"])
+        markdown_report = intelligence.report_to_markdown(report)
+        st.download_button(
+            "Download full intelligence report (Markdown)",
+            markdown_report.encode("utf-8"),
+            f"red-eye-report-{report_asset['id']}.md",
+            "text/markdown",
+            use_container_width=True,
+        )
+        st.download_button(
+            "Download report data (JSON)",
+            json.dumps(report, indent=2, ensure_ascii=False, default=str).encode("utf-8"),
+            f"red-eye-report-{report_asset['id']}.json",
+            "application/json",
+            use_container_width=True,
+        )
 
 elif page == "API & integrations":
     st.subheader("RED EYE · API command centre")
