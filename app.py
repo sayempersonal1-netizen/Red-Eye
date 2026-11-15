@@ -1,5 +1,6 @@
 from datetime import date, timedelta
-from io import BytesIO\nimport json
+from io import BytesIO
+import json
 
 from PIL import Image
 
