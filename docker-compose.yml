@@ -64,6 +64,8 @@ services:
   worker:
     build: .
     restart: unless-stopped
+    healthcheck:
+      disable: true
     command: python redeye_worker.py
     env_file:
       - .env
