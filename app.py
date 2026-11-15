@@ -535,8 +535,18 @@ elif page == "Cross-source data":
                             selected_asset["latitude"], selected_asset["longitude"],
                             radius_km * 1000,
                         )
+                    from datetime import date as _date
+                    feature_rows = [{
+                        "observed_at": _date.today().isoformat(),
+                        "metric": "mapped_feature", "value": 1.0,
+                        "unit": item["category"],
+                        "metadata": item,
+                    } for item in result["features"]]
+                    saved_features = storage.save_external_observations(
+                        selected_asset["id"], result["source"], feature_rows
+                    )
                     st.session_state["osm_context_result"] = result
-                    st.success(f"Retrieved {len(result['features'])} mapped features.")
+                    st.success(f"Retrieved {len(result['features'])} mapped features; saved {saved_features} records.")
                 except Exception as exc:
                     st.error(f"OpenStreetMap retrieval failed: {type(exc).__name__}: {exc}")
         osm_result = st.session_state.get("osm_context_result")
