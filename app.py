@@ -50,6 +50,10 @@ with st.sidebar:
     # NASA FIRMS Area API currently accepts a 1–5 day range per request.
     days = st.slider("Look-back window (days)", min_value=1, max_value=5, value=2)
     min_confidence = st.selectbox("Minimum confidence", ["All", "nominal", "high"], index=0)
+    if st.button("↻ Refresh satellite data", use_container_width=True):
+        st.cache_data.clear()
+        st.rerun()
+    st.caption("Data is cached for up to 5 minutes. Use refresh to request a new FIRMS response.")
     st.divider()
     st.subheader("GIBS imagery")
     imagery_layer = st.selectbox(
@@ -97,7 +101,8 @@ def build_map(data: pd.DataFrame) -> folium.Map:
         for _, item in data.iterrows():
             try:
                 lat, lon = float(item["latitude"]), float(item["longitude"])
-                confidence = str(item.get("confidence", "unknown")).lower()
+                confidence = str(item.get("confidence", "unknown")).strip().lower()
+                confidence = {"h": "high", "n": "nominal", "l": "low"}.get(confidence, confidence)
                 frp = item.get("frp", "n/a")
                 acq_date = item.get("acq_date", "")
                 acq_time = item.get("acq_time", "")
@@ -119,6 +124,18 @@ def build_map(data: pd.DataFrame) -> folium.Map:
         fill=False, tooltip="Bangladesh monitoring extent",
     ).add_to(m)
     folium.LayerControl(collapsed=True).add_to(m)
+    legend_html = """
+    <div style="position:fixed; bottom:24px; left:24px; z-index:9999;
+                background:rgba(255,255,255,.95); padding:10px 12px;
+                border:1px solid #94a3b8; border-radius:8px; font-size:12px;
+                color:#172033; box-shadow:0 1px 5px rgba(0,0,0,.2);">
+      <b>Thermal-anomaly confidence</b><br>
+      <span style="color:#d62728;">●</span> High<br>
+      <span style="color:#ff8c00;">●</span> Nominal<br>
+      <span style="color:#f2c94c;">●</span> Low / other
+    </div>
+    """
+    m.get_root().html.add_child(folium.Element(legend_html))
     Fullscreen(position="topleft").add_to(m)
     return m
 
@@ -151,10 +168,20 @@ try:
     max_frp = frp_values.max()
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Detections", f"{len(filtered):,}")
-    c2.metric("High confidence", f"{high_count:,}")
+    c1.metric("Filtered detections", f"{len(filtered):,}", help="Count after applying the selected confidence filter.")
+    c2.metric("High confidence", f"{high_count:,}", help="High-confidence detections in the unfiltered NASA response.")
     c3.metric("Mean FRP", f"{mean_frp:.1f} MW" if pd.notna(mean_frp) else "—")
     c4.metric("Peak FRP", f"{max_frp:.1f} MW" if pd.notna(max_frp) else "—")
+
+    if not raw.empty and {"acq_date", "acq_time"}.issubset(raw.columns):
+        latest = raw.assign(
+            _date=pd.to_datetime(raw["acq_date"], errors="coerce"),
+            _time=pd.to_numeric(raw["acq_time"], errors="coerce").fillna(0),
+        ).sort_values(["_date", "_time"]).tail(1)
+        if not latest.empty and pd.notna(latest.iloc[0]["_date"]):
+            latest_date = latest.iloc[0]["_date"].strftime("%Y-%m-%d")
+            latest_time = int(latest.iloc[0]["_time"])
+            st.caption(f"Latest observation in this response: {latest_date} at {latest_time:04d} UTC · Feed: {source} · Look-back: {days} day(s)")
 
     # FRP bands are screening aids only, not official fire-severity classifications.
     if not raw.empty and "frp" in raw.columns:
