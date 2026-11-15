@@ -22,6 +22,7 @@ storage = importlib.reload(storage)
 import redeye_secrets as secrets_manager
 import redeye_opie
 import redeye_sentinelhub as sentinelhub
+from redeye_oil_workspace import ensure_oil_targets, render_oil_workspace
 
 
 @st.cache_resource
@@ -96,7 +97,7 @@ def start_embedded_scheduler():
 
 st.set_page_config(page_title="RED EYE | Global Intelligence", page_icon="🌐", layout="wide")
 storage.init_db()
-storage.seed_starter_assets()
+oil_assets = ensure_oil_targets(storage)
 start_embedded_scheduler()
 
 st.markdown("""
@@ -282,39 +283,13 @@ scenes = storage.list_scenes()
 
 with st.sidebar:
     st.markdown("## RED EYE")
-    st.caption("GLOBAL INTELLIGENCE SYSTEM")
-    workspace_options = ["Overview", "Monitor", "Intelligence"]
-    requested_workspace = st.session_state.pop("requested_workspace", None)
-    if requested_workspace in workspace_options:
-        st.session_state["workspace_nav"] = requested_workspace
-    workspace = st.radio(
-        "Workspace", workspace_options, index=0, key="workspace_nav",
-        format_func=lambda value: {"Overview": "Command Centre", "Monitor": "Monitoring", "Intelligence": "Intelligence"}.get(value, value),
-        label_visibility="collapsed",
-    )
-    requested_section = st.session_state.pop("requested_section", None)
-    if workspace == "Overview":
-        page = "Global overview"
-    elif workspace == "Monitor":
-        monitor_options = ["Asset registry", "Asset intelligence", "Satellite intelligence", "Image comparison"]
-        if requested_section in monitor_options:
-            st.session_state["monitor_nav"] = requested_section
-        section = st.selectbox("Monitoring tools", monitor_options, key="monitor_nav", label_visibility="collapsed")
-        page = section
-    else:
-        intelligence_options = ["Global discovery", "Evidence & observations", "Cross-source data", "Portfolio intelligence", "Oil market intelligence", "Intelligence reports", "Alert centre", "API & integrations"]
-        if requested_section in intelligence_options:
-            st.session_state["intelligence_nav"] = requested_section
-        section = st.selectbox("Intelligence tools", intelligence_options, key="intelligence_nav", label_visibility="collapsed")
-        page = section
-    with st.expander("System roadmap"):
-        page_roadmap = st.button("View platform roadmap", use_container_width=True)
-        if page_roadmap:
-            st.session_state["show_platform_roadmap"] = True
-    if st.session_state.pop("show_platform_roadmap", False):
-        page = "Platform roadmap"
+    st.caption("OIL INTELLIGENCE SYSTEM")
+    st.radio("Workspace", ["Oil Intelligence"], index=0, disabled=True, label_visibility="collapsed")
     st.divider()
-    st.caption(f"{len(assets)} assets · {len(scenes)} scenes · {len(observations)} evidence records")
+    st.caption("AUTOMATIC MONITORING · NO MANUAL ASSET SETUP")
+
+page = "Oil Intelligence"
+render_oil_workspace(storage, oil_assets)
 
 if page == "Global overview":
     # Start due global collection in the background so provider timeouts never
