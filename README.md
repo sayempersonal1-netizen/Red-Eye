@@ -68,3 +68,12 @@ The app uses SQLite at `data/redeye.db` by default. Set `REDEYE_DB_PATH` to choo
 ## Analytical limitations
 
 Satellite imagery is intermittent, not continuous. Cloud, revisit intervals, spatial resolution, seasonality and viewing geometry affect what can be assessed. A scene match or visible site change does not establish sales, revenue, production or internal operational status. RED EYE must distinguish observed evidence from estimates and inference, preserve provenance, and communicate uncertainty.
+
+
+## API credentials and integrations
+
+The app includes an **API & integrations** page showing which optional credentials are configured without revealing their values. On Streamlit Community Cloud, save credentials in the app's **Settings → Secrets** area. The app reads configured values through `redeye_secrets.py` at runtime; environment variables are supported for local development.
+
+Use the key names shown in `.streamlit/secrets.toml.example`. The example file contains placeholders only. A real `.streamlit/secrets.toml` is ignored by Git and must never be committed. The current public Earth Search Sentinel-2 / Landsat catalogue does not require a key. Adding a credential does not activate an integration until its provider connector is implemented.
+
+These credentials are available to the deployed RED EYE application code; they are not exposed to the ChatGPT assistant itself.
