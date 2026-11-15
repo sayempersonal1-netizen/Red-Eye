@@ -80,7 +80,7 @@ def collect_asset(asset, storage, secrets, lookback_days=30, radius_km=5):
                 start, today, collection=collection, max_cloud=60, limit=40,
             )
             saved = storage.save_scenes(asset["id"], result["items"])
-            return f"{len(result['items'])} scenes discovered; {saved} scene records saved"
+            return f"{len(result['items'])} scenes discovered; {len(saved)} scene records saved"
         record(f"{label} catalogue", search_stac)
 
     fred_keys = secrets.get_secret_values("FRED_API_KEY")
