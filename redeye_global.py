@@ -7,6 +7,7 @@ Provider coverage is explicitly bounded by public-data completeness and quotas.
 from datetime import date, datetime, timedelta, timezone
 import logging
 import math
+import json
 
 import redeye_data as data
 import redeye_storage as storage
@@ -228,6 +229,12 @@ def collect_global_ais(force=False):
 def run_global_cycle(force=False):
     """Run independent global discovery and market collection without asset IDs."""
     storage.init_db()
+    if not force and not _due("global_last_cycle", 600):
+        return {"run_at": storage.get_global_scan_state("global_last_cycle", ""),
+                "status": "cooldown",
+                "results": json.loads(storage.get_global_scan_state("last_provider_results", "[]")),
+                "discovered_entities": len(storage.list_global_discoveries(limit=100000)),
+                "global_observations": len(storage.list_global_observations(limit=100000))}
     results = []
     operations = [
         ("OpenStreetMap", lambda: discover_osm_tile(force=force)),
@@ -244,6 +251,7 @@ def run_global_cycle(force=False):
                             "error": _safe_error(exc)})
     completed = _now().isoformat()
     storage.set_global_scan_state("global_last_cycle", completed)
+    storage.set_global_scan_state("last_provider_results", json.dumps(results, default=str))
     return {"run_at": completed, "results": results,
             "discovered_entities": len(storage.list_global_discoveries(limit=100000)),
             "global_observations": len(storage.list_global_observations(limit=100000))}
