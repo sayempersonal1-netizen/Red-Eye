@@ -198,6 +198,11 @@ def _classify_osm_discovery(discovery):
         return ("Commercial & retail", "Commercial site")
     if industrial in {"factory", "works"} or building == "industrial" or landuse == "industrial" or man_made == "works":
         return ("Manufacturing & industry", "Factory")
+    # The Overpass query itself restricts results to facility/infrastructure
+    # tags. Keep named, otherwise-unclassified results discoverable as monitored
+    # candidates instead of silently leaving them outside the asset directory.
+    if discovery.get("category"):
+        return ("Infrastructure & environment", "Mapped facility candidate")
     return None
 
 
