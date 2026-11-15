@@ -641,28 +641,37 @@ elif page == "Satellite intelligence":
                     format_func=lambda item: f"{item['observed_at']} vs {item['reference_at']} · {item['id'][:8]}",
                     key="raster_artifact_choice",
                 )
-                try:
-                    from redeye_object_store import ObjectStore
-                    artifact_store = ObjectStore()
-                    artifact_metadata = chosen_product["metadata"]
-                    report_ref = artifact_metadata.get("stored_result")
-                    if report_ref:
-                        report_bytes = artifact_store.get_bytes(report_ref)
-                        st.download_button("Download multispectral change report (JSON)", report_bytes,
+                if st.button("Prepare selected artifact downloads", key="prepare_raster_downloads"):
+                    try:
+                        from redeye_object_store import ObjectStore
+                        artifact_store = ObjectStore()
+                        artifact_metadata = chosen_product["metadata"]
+                        prepared = {"product_id": chosen_product["id"]}
+                        for artifact_key in ("stored_result", "current_object", "reference_object"):
+                            artifact_ref = artifact_metadata.get(artifact_key)
+                            if artifact_ref:
+                                prepared[artifact_key] = artifact_store.get_bytes(artifact_ref)
+                        st.session_state["prepared_raster_downloads"] = prepared
+                    except Exception as exc:
+                        st.warning(f"Stored artifact retrieval unavailable: {type(exc).__name__}: {exc}")
+                prepared = st.session_state.get("prepared_raster_downloads", {})
+                if prepared.get("product_id") == chosen_product["id"]:
+                    if prepared.get("stored_result"):
+                        st.download_button("Download multispectral change report (JSON)",
+                            prepared["stored_result"],
                             f"redeye-{selected_asset['id']}-{chosen_product['observed_at']}.json",
                             "application/json")
                     col_current, col_reference = st.columns(2)
-                    for column, label, key in [
-                        (col_current, "Download current multispectral GeoTIFF", "current_object"),
-                        (col_reference, "Download reference multispectral GeoTIFF", "reference_object"),
-                    ]:
-                        ref = artifact_metadata.get(key)
-                        if ref:
-                            with column:
-                                st.download_button(label, artifact_store.get_bytes(ref),
-                                    f"redeye-{selected_asset['id']}-{key}.tif", "image/tiff")
-                except Exception as exc:
-                    st.warning(f"Stored artifact retrieval unavailable: {type(exc).__name__}: {exc}")
+                    with col_current:
+                        if prepared.get("current_object"):
+                            st.download_button("Download current multispectral GeoTIFF",
+                                prepared["current_object"],
+                                f"redeye-{selected_asset['id']}-current.tif", "image/tiff")
+                    with col_reference:
+                        if prepared.get("reference_object"):
+                            st.download_button("Download reference multispectral GeoTIFF",
+                                prepared["reference_object"],
+                                f"redeye-{selected_asset['id']}-reference.tif", "image/tiff")
 
     
         st.divider()
