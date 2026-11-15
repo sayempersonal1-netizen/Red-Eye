@@ -300,6 +300,28 @@ def search_planet_scenes(api_key, bbox, start_date, end_date, max_cloud=40, limi
                          "returned": len(items), "next": (body.get("_links") or {}).get("_next")}}
 
 
+
+def fetch_planet_thumbnail(api_key, thumbnail_url, width=512):
+    """Fetch a Planet scene preview without activating or downloading a paid asset."""
+    if not api_key:
+        raise ValueError("PLANET_API_KEY is not configured.")
+    if not thumbnail_url or not str(thumbnail_url).startswith("https://"):
+        raise ValueError("Planet did not provide a valid HTTPS thumbnail link.")
+    response = requests.get(
+        str(thumbnail_url),
+        params={"api_key": str(api_key).strip(), "width": min(max(int(width), 128), 512)},
+        headers={**HEADERS, "Accept": "image/png,image/jpeg"},
+        timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    content_type = str(response.headers.get("Content-Type", "")).lower()
+    if not content_type.startswith("image/"):
+        raise ValueError("Planet thumbnail endpoint did not return an image.")
+    if not response.content:
+        raise ValueError("Planet returned an empty thumbnail.")
+    return response.content
+
+
 def search_nasa_cmr_granules(earthdata_token, bbox, start_date, end_date,
                              short_name="HLSL30", limit=100):
     """Search NASA CMR granule metadata using an Earthdata bearer token."""
