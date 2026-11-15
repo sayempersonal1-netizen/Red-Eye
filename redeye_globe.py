@@ -1,4 +1,4 @@
-"""Bounded orthographic globe for RED EYE asset locations."""
+"""Lightweight bounded orthographic globe for RED EYE asset locations."""
 from collections import defaultdict
 import math
 
@@ -29,11 +29,7 @@ def _valid_asset(asset):
 
 
 def build_globe_figure(assets, center_lat=18, center_lon=0):
-    """Create a rotatable, finite orthographic globe with all valid assets in its traces.
-
-    Orthographic projection intentionally shows one hemisphere at a time. The complete
-    asset set remains in the figure and users rotate the globe to inspect the far side.
-    """
+    """Build a compact globe; every valid asset remains individually represented."""
     groups = defaultdict(list)
     skipped = 0
     for asset in assets:
@@ -45,6 +41,7 @@ def build_globe_figure(assets, center_lat=18, center_lon=0):
         groups[sector].append((asset, coords[0], coords[1]))
 
     fig = go.Figure()
+    # Keep one trace per sector for a compact legend, but strip expensive marker outlines.
     for sector in sorted(groups):
         entries = groups[sector]
         fig.add_trace(go.Scattergeo(
@@ -53,47 +50,49 @@ def build_globe_figure(assets, center_lat=18, center_lon=0):
             text=[
                 f"<b>{entry[0].get('name', 'Unnamed asset')}</b><br>"
                 f"{sector} · {entry[0].get('asset_type', 'Unspecified')}<br>"
-                f"{entry[0].get('location', 'Location unavailable')}<br>"
-                f"{entry[1]:.4f}, {entry[2]:.4f}"
+                f"{entry[0].get('location', 'Location unavailable')}"
                 for entry in entries
             ],
             mode="markers",
             name=sector,
             marker={
-                "size": 8, "color": SECTOR_COLORS.get(sector, SECTOR_COLORS["Unclassified"]),
-                "opacity": 0.95, "line": {"width": 0.8, "color": "#07111d"},
+                "size": 6,
+                "color": SECTOR_COLORS.get(sector, SECTOR_COLORS["Unclassified"]),
+                "opacity": 0.9,
             },
             hovertemplate="%{text}<extra></extra>",
         ))
 
     valid_count = sum(len(items) for items in groups.values())
     fig.update_layout(
-        height=650,
-        margin={"l": 0, "r": 0, "t": 12, "b": 8},
+        height=480,
+        margin={"l": 0, "r": 0, "t": 4, "b": 4},
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font={"color": "#eaf2fa", "family": "Arial"},
+        font={"color": "#eaf2fa", "family": "Arial", "size": 10},
         legend={
-            "orientation": "h", "yanchor": "bottom", "y": -0.02,
-            "xanchor": "center", "x": 0.5, "font": {"size": 10},
-            "bgcolor": "rgba(8,18,31,0.72)",
+            "orientation": "h", "yanchor": "bottom", "y": 0,
+            "xanchor": "center", "x": 0.5, "font": {"size": 9},
+            "bgcolor": "rgba(8,18,31,0.65)",
+            "itemsizing": "constant",
         },
+        uirevision="redeye-globe-v2",
         geo={
-            "domain": {"x": [0.02, 0.98], "y": [0.02, 0.98]},
+            "domain": {"x": [0.01, 0.99], "y": [0.02, 0.98]},
             "projection": {
                 "type": "orthographic", "scale": 0.98,
                 "rotation": {"lat": float(center_lat), "lon": float(center_lon), "roll": 0},
             },
             "showland": True, "landcolor": "#24384a",
             "showocean": True, "oceancolor": "#071b2d",
-            "showlakes": True, "lakecolor": "#0b263b",
-            "showcoastlines": True, "coastlinecolor": "#68849a", "coastlinewidth": 0.55,
-            "showcountries": True, "countrycolor": "#3c5267", "countrywidth": 0.35,
-            "showframe": True, "framecolor": "#456078", "framewidth": 1,
+            "showlakes": False,
+            "showcoastlines": True, "coastlinecolor": "#68849a", "coastlinewidth": 0.45,
+            "showcountries": True, "countrycolor": "#3c5267", "countrywidth": 0.3,
+            "showframe": True, "framecolor": "#456078", "framewidth": 0.8,
             "bgcolor": "rgba(0,0,0,0)",
-            "resolution": 50,
+            # 110 = simplified Natural Earth geometry; 50 is substantially heavier on phones.
+            "resolution": 110,
         },
         meta={"asset_count": valid_count, "skipped_invalid_coordinates": skipped},
     )
-    fig.update_geos(fitbounds=False)
     return fig
