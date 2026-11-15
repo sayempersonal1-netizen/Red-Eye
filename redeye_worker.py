@@ -122,7 +122,7 @@ def run_raster_cycle():
 def main():
     from apscheduler.schedulers.blocking import BlockingScheduler
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
-    interval = max(60, int(os.getenv("REDEYE_MONITOR_INTERVAL_MINUTES", "360")))
+    interval = max(60, int(os.getenv("REDEYE_MONITOR_INTERVAL_MINUTES", "1440")))
     scheduler = BlockingScheduler(timezone="UTC")
     scheduler.add_job(run_cycle, "interval", minutes=interval,
                       id="global_asset_collection", max_instances=1,
