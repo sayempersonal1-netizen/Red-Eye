@@ -394,7 +394,7 @@ elif page == "Image comparison":
                 from redeye_object_store import ObjectStore
                 try:
                     object_store = ObjectStore()
-                    if object_store._client is None:
+                    if object_store.backend != "s3":
                         st.warning("Raster artifacts are currently on local disk. For durable shared storage and scheduled processing, run the PostGIS + MinIO Docker deployment.")
                     st.download_button("Download spectral report (JSON)", object_store.get_bytes(result["stored_result"]), "redeye-spectral-analysis.json", "application/json")
                     d1, d2 = st.columns(2)
