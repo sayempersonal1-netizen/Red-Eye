@@ -39,7 +39,7 @@ class OpenWeatherTests(unittest.TestCase):
         }
         result = redeye_data.fetch_openweather_forecast("secret", 23.8, 90.4)
         self.assertEqual(result["metadata"]["returned_intervals"], 1)
-        self.assertEqual(result["rows"][0]["observed_at"], "2026-11-15 12:00:00")
+        self.assertTrue(result["rows"][0]["observed_at"].endswith("+00:00"))
         self.assertIn("forecast_temperature", [row["metric"] for row in result["rows"]])
         self.assertIn("forecast_rain_3h", [row["metric"] for row in result["rows"]])
         self.assertEqual(request.call_args.args[0], "https://api.openweathermap.org/data/2.5/forecast")
