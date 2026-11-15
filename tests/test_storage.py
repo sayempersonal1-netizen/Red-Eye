@@ -92,6 +92,41 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(scenes[0]["item_url"], "https://example.com/item/scene-001")
 
 
+
+class WorkerStatusTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = str(Path(self.temp.name) / "worker.db")
+        self.patch = patch.object(storage, "DB_PATH", self.db_path)
+        self.patch.start()
+        storage.init_db()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.temp.cleanup()
+
+    def test_worker_heartbeat_and_cycle_timestamps_round_trip(self):
+        storage.update_worker_status("running", detail="Scheduler started")
+        first = storage.get_worker_status()
+        self.assertEqual(first["status"], "running")
+        self.assertTrue(first["heartbeat_at"])
+        self.assertEqual(first["detail"], "Scheduler started")
+
+        storage.update_worker_status(
+            "running",
+            last_collection_at="2026-11-15T12:00:00+00:00",
+            last_raster_at="2026-11-15T12:30:00+00:00",
+            detail="Monitoring cycle complete",
+        )
+        latest = storage.get_worker_status()
+        self.assertEqual(latest["last_collection_at"], "2026-11-15T12:00:00+00:00")
+        self.assertEqual(latest["last_raster_at"], "2026-11-15T12:30:00+00:00")
+        self.assertEqual(latest["detail"], "Monitoring cycle complete")
+
+    def test_worker_status_is_empty_until_worker_starts(self):
+        self.assertIsNone(storage.get_worker_status())
+
+
 if __name__ == "__main__":
     unittest.main()
 
