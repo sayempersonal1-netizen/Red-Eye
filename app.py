@@ -8,6 +8,7 @@ from streamlit_folium import st_folium
 
 import redeye_imagery as imagery
 import redeye_storage as storage
+import redeye_secrets as secrets_manager
 
 st.set_page_config(page_title="RED EYE | Global Intelligence", page_icon="🌐", layout="wide")
 storage.init_db()
@@ -77,7 +78,7 @@ with st.sidebar:
     st.header("RED EYE workspace")
     page = st.radio(
         "Navigate",
-        ["Global overview", "Asset registry", "Satellite intelligence", "Evidence & observations", "Platform roadmap"],
+        ["Global overview", "Asset registry", "Satellite intelligence", "Evidence & observations", "API & integrations", "Platform roadmap"],
         label_visibility="collapsed",
     )
     st.divider()
@@ -297,6 +298,61 @@ elif page == "Evidence & observations":
     else:
         st.info("No evidence records yet.")
     st.caption("An observation is not automatically a verified operational fact. Every assessment should retain its source, timestamp, uncertainty and review status.")
+
+
+elif page == "API & integrations":
+    st.subheader("API key vault & integrations")
+    st.write(
+        "Configure credentials once in the hosting platform's encrypted Secrets settings. "
+        "RED EYE reads them automatically at runtime; you do not need to paste keys into code or repeat them in chat."
+    )
+    st.info(
+        "For the current Sentinel-2 / Landsat public catalogue search, no API key is required. "
+        "These slots are ready for additional providers as their connectors are implemented."
+    )
+
+    statuses = secrets_manager.configured_status()
+    configured_count = sum(statuses.values())
+    total_count = len(statuses)
+    metric_a, metric_b = st.columns(2)
+    metric_a.metric("Configured credentials", f"{configured_count} / {total_count}")
+    metric_b.metric("Public satellite catalogue", "No key required")
+
+    st.markdown("**Credential status**")
+    for key, provider in secrets_manager.SUPPORTED_KEYS.items():
+        status = statuses[key]
+        left, right = st.columns([3, 1])
+        left.markdown(f"**{provider}**")
+        right.success("Configured") if status else right.caption("Not configured")
+
+    st.divider()
+    st.markdown("**Where to save your keys permanently**")
+    st.markdown(
+        "1. Open the [RED EYE app on Streamlit](https://red-eye-8hbe9facvbezjqxqrohbzb.streamlit.app/).\n"
+        "2. Open your app's **Manage app / Settings** page in Streamlit Community Cloud.\n"
+        "3. Open **Secrets**.\n"
+        "4. Paste the TOML entries below, replacing each placeholder with your real key.\n"
+        "5. Save. Streamlit restarts the app and RED EYE will read the values automatically."
+    )
+    st.code(
+        'NASA_EARTHDATA_TOKEN = "your_token"\n'
+        'SENTINEL_HUB_CLIENT_ID = "your_client_id"\n'
+        'SENTINEL_HUB_CLIENT_SECRET = "your_client_secret"\n'
+        'MAPBOX_ACCESS_TOKEN = "your_token"\n'
+        'AISSTREAM_API_KEY = "your_key"\n'
+        'OPENAI_API_KEY = "your_key"\n'
+        'GOOGLE_MAPS_API_KEY = "your_key"',
+        language="toml",
+    )
+    st.warning(
+        "Never paste real keys into GitHub source files, commits, screenshots or this chat. "
+        "The app displays only whether a key is present, never the key itself."
+    )
+    st.caption(
+        "Important: these credentials become available to RED EYE's deployed Python code, "
+        "not automatically to the ChatGPT assistant or unrelated conversations. "
+        "A provider key is only used after its integration is implemented."
+    )
 
 else:
     st.subheader("Platform roadmap")
