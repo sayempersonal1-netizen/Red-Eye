@@ -568,6 +568,22 @@ elif page == "Cross-source data":
         eia_keys = secrets_manager.get_secret_values("EIA_API_KEY")
         ais_keys = secrets_manager.get_secret_values("AISSTREAM_API_KEY")
         st.caption(f"Detected credentials — FRED: {len(fred_keys)} · EIA: {len(eia_keys)} · AISstream: {len(ais_keys)} · Planet: {len(secrets_manager.get_secret_values('PLANET_API_KEY'))} · NASA Earthdata: {len(secrets_manager.get_secret_values('NASA_EARTHDATA_TOKEN'))}. Keys remain in the central vault.")
+        alpha_keys = secrets_manager.get_secret_values("ALPHAVANTAGE_API_KEY")
+        with st.expander("Global commodity price context (Alpha Vantage)", expanded=bool(alpha_keys)):
+            st.caption("Retrieves provider-sourced commodity price series. These are market benchmarks, not measurements of a specific facility's production or inventory.")
+            commodity = st.selectbox("Commodity series", ["WTI", "BRENT", "NATURAL_GAS", "COPPER", "ALUMINUM", "WHEAT", "CORN", "COTTON", "SUGAR", "COFFEE"])
+            commodity_interval = st.selectbox("Commodity frequency", ["monthly", "weekly", "daily"], index=0)
+            if st.button("Retrieve commodity prices", disabled=not alpha_keys):
+                try:
+                    result = cross_data.fetch_alpha_vantage_commodity(
+                        alpha_keys[0], commodity, commodity_interval,
+                    )
+                    count = storage.save_external_observations(
+                        selected_asset["id"], result["source"], result["rows"]
+                    )
+                    st.success(f"Retrieved and stored {count} {commodity} price observations.")
+                except Exception as exc:
+                    st.error(f"Alpha Vantage retrieval failed: {type(exc).__name__}: {exc}")
         with st.expander("Federal Reserve economic series (FRED)", expanded=bool(fred_keys)):
             fred_series = st.text_input("FRED series ID", value="DCOILWTICO", help="Default: daily Cushing, Oklahoma WTI spot price; FRED series are context, not local facility measurements.")
             if st.button("Retrieve FRED series", disabled=not fred_keys):
