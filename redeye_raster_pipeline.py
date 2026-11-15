@@ -51,6 +51,8 @@ def collect_raster_change(asset, secrets, storage, object_store=None,
     previous = _fetch_usable(token, bbox, reference_date, window_days, max_cloud, width, height)
     if current["bands"]["red"].shape != previous["bands"]["red"].shape:
         raise ValueError("Current and reference raster grids have different dimensions.")
+    if current["crs"] != previous["crs"] or current["transform"] != previous["transform"]:
+        raise ValueError("Current and reference rasters are not on the same geospatial grid; refusing an unregistered comparison.")
     comparison = raster.compare_multispectral(previous, current)
     store = object_store or ObjectStore()
     prefix = f"assets/{asset['id']}/sentinel2"
