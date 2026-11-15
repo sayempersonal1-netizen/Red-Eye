@@ -39,6 +39,38 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(len(records), 1)
         self.assertEqual(records[0]["asset_name"], "Test refinery")
 
+    def test_global_observations_persist_without_registered_asset(self):
+        rows = [
+            {"observed_at": "2026-11-14", "metric": "WTI", "value": 71.5,
+             "unit": "USD/barrel", "metadata": {"series": "WTI"}},
+        ]
+        self.assertEqual(storage.save_global_observations("Alpha Vantage", rows, "Global"), 1)
+        self.assertEqual(storage.save_global_observations("Alpha Vantage", rows, "Global"), 1)
+        saved = storage.list_global_observations(source="Alpha Vantage")
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["region"], "Global")
+        self.assertEqual(saved[0]["metadata"]["series"], "WTI")
+
+    def test_global_discoveries_persist_without_registered_asset(self):
+        features = [{
+            "external_id": "node/123", "name": "Test Port",
+            "category": "industrial=port", "latitude": 1.5, "longitude": 2.5,
+            "observed_at": "2026-11-15T00:00:00Z", "region": "Test tile",
+            "metadata": {"source_url": "https://www.openstreetmap.org/node/123"},
+        }]
+        self.assertEqual(storage.save_global_discoveries("OpenStreetMap", features), 1)
+        self.assertEqual(storage.save_global_discoveries("OpenStreetMap", features), 1)
+        saved = storage.list_global_discoveries(source="OpenStreetMap")
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]["name"], "Test Port")
+        self.assertEqual(saved[0]["metadata"]["source_url"], "https://www.openstreetmap.org/node/123")
+
+    def test_global_scan_state_round_trip(self):
+        self.assertEqual(storage.get_global_scan_state("cursor", "0"), "0")
+        storage.set_global_scan_state("cursor", 42)
+        self.assertEqual(storage.get_global_scan_state("cursor"), "42")
+
+
     def test_raster_product_round_trip(self):
         asset_id = storage.add_asset({
             "name": "Raster test site", "sector": "Agriculture & food",
