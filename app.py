@@ -301,57 +301,88 @@ elif page == "Evidence & observations":
 
 
 elif page == "API & integrations":
-    st.subheader("API key vault & integrations")
+    st.subheader("RED EYE · API command centre")
     st.write(
-        "Configure credentials once in the hosting platform's encrypted Secrets settings. "
-        "RED EYE reads them automatically at runtime; you do not need to paste keys into code or repeat them in chat."
+        "One permanent configuration point for the data providers that will power the full "
+        "commercial, industrial, economic, environmental and logistics intelligence system."
     )
     st.info(
-        "For the current Sentinel-2 / Landsat public catalogue search, no API key is required. "
-        "These slots are ready for additional providers as their connectors are implemented."
+        "Add credentials in Streamlit Community Cloud → app Settings → Secrets. "
+        "RED EYE reads them automatically. This page only shows configured counts; it never displays key values."
     )
 
     statuses = secrets_manager.configured_status()
-    configured_count = sum(statuses.values())
-    total_count = len(statuses)
-    metric_a, metric_b = st.columns(2)
-    metric_a.metric("Configured credentials", f"{configured_count} / {total_count}")
-    metric_b.metric("Public satellite catalogue", "No key required")
+    total_slots = len(statuses)
+    configured_slots = sum(count > 0 for count in statuses.values())
+    total_keys = sum(statuses.values())
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Provider credentials present", f"{configured_slots} / {total_slots}")
+    c2.metric("Total key values detected", total_keys)
+    c3.metric("Satellite catalogue", "Public · no key")
 
-    st.markdown("**Credential status**")
-    for key, provider in secrets_manager.SUPPORTED_KEYS.items():
-        status = statuses[key]
-        left, right = st.columns([3, 1])
-        left.markdown(f"**{provider}**")
-        right.success("Configured") if status else right.caption("Not configured")
+    st.markdown("### Provider vault")
+    for group_name, provider_keys in secrets_manager.PROVIDERS.items():
+        with st.expander(group_name, expanded=True):
+            for key_name, label in provider_keys.items():
+                count = statuses.get(key_name, 0)
+                col_label, col_status = st.columns([4, 1])
+                col_label.markdown(f"**{label}**")
+                if count:
+                    col_status.success(f"{count} set")
+                else:
+                    col_status.caption("Not set")
+                col_label.caption(f"Secret name: `{key_name}`")
 
     st.divider()
-    st.markdown("**Where to save your keys permanently**")
+    st.markdown("### How to add multiple API keys")
     st.markdown(
-        "1. Open the [RED EYE app on Streamlit](https://red-eye-8hbe9facvbezjqxqrohbzb.streamlit.app/).\n"
-        "2. Open your app's **Manage app / Settings** page in Streamlit Community Cloud.\n"
-        "3. Open **Secrets**.\n"
-        "4. Paste the TOML entries below, replacing each placeholder with your real key.\n"
-        "5. Save. Streamlit restarts the app and RED EYE will read the values automatically."
+        "Open the app's **Manage app → Settings → Secrets** page in Streamlit Community Cloud. "
+        "Paste the entries you need from the template below, replace placeholders with your real values, "
+        "then save. For a provider with multiple accounts, use a TOML list. "
+        "You only need to do this once per credential change."
     )
     st.code(
-        'NASA_EARTHDATA_TOKEN = "your_token"\n'
+        'MAP_KEY = "your_existing_nasa_firms_key"\n'
+        'NASA_EARTHDATA_TOKEN = "your_earthdata_token"\n'
+        'AISSTREAM_API_KEYS = ["first_key", "second_key"]\n'
         'SENTINEL_HUB_CLIENT_ID = "your_client_id"\n'
         'SENTINEL_HUB_CLIENT_SECRET = "your_client_secret"\n'
-        'MAPBOX_ACCESS_TOKEN = "your_token"\n'
-        'AISSTREAM_API_KEY = "your_key"\n'
-        'OPENAI_API_KEY = "your_key"\n'
-        'GOOGLE_MAPS_API_KEY = "your_key"',
+        'OPENAI_API_KEY = "your_openai_key"\n'
+        'FRED_API_KEY = "your_fred_key"\n'
+        'EIA_API_KEY = "your_eia_key"',
         language="toml",
     )
+    st.caption("Full placeholder catalogue: .streamlit/secrets.toml.example in the GitHub repository.")
     st.warning(
-        "Never paste real keys into GitHub source files, commits, screenshots or this chat. "
-        "The app displays only whether a key is present, never the key itself."
+        "Never put real credentials in GitHub files, commits, screenshots or this chat. "
+        "Do not share your secret values with me. The app reports presence/counts only."
+    )
+
+    st.markdown("### How the data feeds RED EYE's full A–Z mission")
+    integration_map = [
+        ("Satellite & geospatial observation", "Sentinel-2, Landsat, NASA Earthdata and commercial imagery: site footprints, construction, land-use, stockpiles, yards, facility expansion and historical change."),
+        ("Oil, energy & commodities", "Public energy statistics and commodity datasets: refinery/terminal context, energy flows, supply constraints and market context. Imagery alone will not be treated as proof of output or inventory."),
+        ("Retail & commercial networks", "Store, warehouse, distribution-centre and fulfilment-site registries; satellite-derived physical changes and public company disclosures for context."),
+        ("Maritime, ports & shipping", "AIS and port datasets: vessel presence, port calls, anchorage patterns, terminal activity and shipping-route context."),
+        ("Mining, manufacturing & materials", "Facility-specific imagery and public datasets: mine expansion, stockpile/yard changes, industrial footprint and infrastructure construction."),
+        ("Agriculture, food & environment", "Crop/land-use, weather and climate datasets: seasonal conditions, irrigation, harvest context, water and environmental change."),
+        ("Transport & infrastructure", "Airports, rail yards, roads, dams, power and logistics facilities: visible construction and physical activity indicators."),
+        ("Economic intelligence & AI", "Government statistics, company disclosures and AI-assisted synthesis: connect evidence across places and time, generate explainable anomalies, briefs and alerts."),
+    ]
+    for title, detail in integration_map:
+        st.markdown(f"**{title}**")
+        st.write(detail)
+
+    st.markdown("### Integration status")
+    st.write(
+        "- **Working now:** public Sentinel-2/Landsat STAC scene discovery, asset registry and evidence catalogue.\n"
+        "- **Credentials are stored separately from code:** adding a key does not mean its connector is already active.\n"
+        "- **Next engineering work:** download and align imagery, cloud/quality masking, pixel-level change indicators, "
+        "sector-specific computer vision, AIS/economic data fusion, historical baselines, anomaly scoring, reports and scheduled monitoring."
     )
     st.caption(
-        "Important: these credentials become available to RED EYE's deployed Python code, "
-        "not automatically to the ChatGPT assistant or unrelated conversations. "
-        "A provider key is only used after its integration is implemented."
+        "NASA FIRMS MAP_KEY is recognized as an existing credential slot for compatibility. "
+        "It is not used to create a fire-monitoring workflow; fire/thermal detection remains outside the product scope."
     )
 
 else:
