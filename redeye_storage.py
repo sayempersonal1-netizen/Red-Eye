@@ -162,3 +162,50 @@ def list_scenes(asset_id=None, limit=500):
     params = params + (int(limit),)
     with connect() as db:
         return [dict(row) for row in db.execute(query, params)]
+
+def seed_starter_assets():
+    """Add a curated, deduplicated starter set of globally significant monitoring sites."""
+    starter_assets = [
+        ("Walmart Home Office", "Commercial & retail", "Retail store", "Bentonville, Arkansas, USA", 36.3636, -94.2088, "Track visible campus and surrounding commercial-site changes. Approximate site coordinate."),
+        ("Port of Los Angeles", "Maritime & shipping", "Seaport", "Los Angeles, California, USA", 33.7361, -118.2639, "Track port-area land use, terminal expansion and visible yard changes. Approximate port coordinate."),
+        ("Port of Shanghai", "Maritime & shipping", "Seaport", "Shanghai, China", 31.3547, 121.6250, "Track terminal footprint and visible container-yard changes. Approximate port coordinate."),
+        ("Port of Singapore", "Maritime & shipping", "Seaport", "Singapore", 1.2644, 103.8200, "Track terminal expansion and visible port-area changes. Approximate port coordinate."),
+        ("Port of Rotterdam", "Maritime & shipping", "Seaport", "Rotterdam, Netherlands", 51.9500, 4.1400, "Track industrial-port land use, terminal changes and expansion. Approximate port coordinate."),
+        ("Jebel Ali Port", "Maritime & shipping", "Container terminal", "Dubai, United Arab Emirates", 24.9850, 55.0600, "Track container-terminal footprint and visible yard changes. Approximate terminal coordinate."),
+        ("Suez Canal", "Maritime & shipping", "Canal / chokepoint", "Suez, Egypt", 30.4500, 32.3500, "Track canal corridor and adjacent infrastructure changes. Representative corridor coordinate."),
+        ("Panama Canal", "Maritime & shipping", "Canal / chokepoint", "Panama", 9.0800, -79.6800, "Track canal corridor, locks and adjacent infrastructure changes. Representative corridor coordinate."),
+        ("Ras Tanura Refinery", "Oil & energy", "Refinery", "Ras Tanura, Saudi Arabia", 26.6400, 50.1600, "Track visible refinery footprint, storage areas and facility expansion. Approximate facility coordinate."),
+        ("Jamnagar Refining Complex", "Oil & energy", "Refinery", "Jamnagar, Gujarat, India", 22.3500, 69.8500, "Track refinery footprint, storage areas and visible industrial changes. Approximate facility coordinate."),
+        ("Abqaiq Processing Facility", "Oil & energy", "Processing plant", "Abqaiq, Saudi Arabia", 25.9400, 49.6800, "Track visible facility footprint and surrounding industrial changes. Approximate facility coordinate."),
+        ("Three Gorges Dam", "Infrastructure & environment", "Dam / reservoir", "Yichang, Hubei, China", 30.8230, 111.0030, "Track reservoir extent, shoreline and major infrastructure changes. Approximate dam coordinate."),
+        ("Escondida Mine", "Mining & raw materials", "Open-pit mine", "Antofagasta Region, Chile", -24.2700, -69.0700, "Track pit footprint, tailings and visible stockpile changes. Approximate mine coordinate."),
+        ("Grasberg Mine", "Mining & raw materials", "Open-pit mine", "Central Papua, Indonesia", -4.0600, 137.1200, "Track mine footprint, terrain disturbance and visible stockpile changes. Approximate mine coordinate."),
+        ("Bingham Canyon Mine", "Mining & raw materials", "Open-pit mine", "Utah, USA", 40.5230, -112.1500, "Track pit geometry, excavation and tailings-area changes. Approximate mine coordinate."),
+        ("TSMC Hsinchu Science Park", "Manufacturing & industry", "Semiconductor plant", "Hsinchu, Taiwan", 24.7810, 121.0050, "Track campus footprint and visible construction or expansion. Approximate campus coordinate."),
+        ("Tesla Fremont Factory", "Manufacturing & industry", "Factory", "Fremont, California, USA", 37.4920, -121.9440, "Track factory footprint, construction and surrounding logistics-area changes. Approximate facility coordinate."),
+        ("BASF Ludwigshafen Site", "Manufacturing & industry", "Chemical facility", "Ludwigshafen, Germany", 49.4900, 8.4300, "Track industrial-site footprint and visible construction or land-use changes. Approximate site coordinate."),
+        ("Memphis International Airport", "Transportation & logistics", "Airport", "Memphis, Tennessee, USA", 35.0420, -89.9760, "Track airport and cargo-apron footprint, construction and surface changes. Approximate airport coordinate."),
+        ("Dubai International Airport", "Transportation & logistics", "Airport", "Dubai, United Arab Emirates", 25.2530, 55.3650, "Track airport footprint, runway works and terminal-area changes. Approximate airport coordinate."),
+        ("Heathrow Airport", "Transportation & logistics", "Airport", "London, United Kingdom", 51.4700, -0.4540, "Track airport footprint, runway works and terminal-area changes. Approximate airport coordinate."),
+        ("Santos Port", "Maritime & shipping", "Seaport", "Santos, São Paulo, Brazil", -23.9500, -46.3000, "Track port footprint, terminal expansion and visible yard changes. Approximate port coordinate."),
+        ("California Central Valley", "Agriculture & food", "Farmland", "California, USA", 36.7000, -119.8000, "Track broad agricultural land-use and seasonal vegetation patterns. Representative regional coordinate."),
+        ("Mekong Delta", "Agriculture & food", "Farmland", "Vietnam", 10.0000, 105.8000, "Track agricultural land use, water patterns and seasonal crop conditions. Representative regional coordinate."),
+        ("Amazon Basin Monitoring Area", "Infrastructure & environment", "Forest / protected area", "Amazonas, Brazil", -3.4653, -62.2159, "Track land-cover and forest-edge change in a representative monitoring area. Not a complete basin boundary."),
+    ]
+    added = 0
+    with connect() as db:
+        for name, sector, asset_type, location, lat, lon, objective in starter_assets:
+            exists = db.execute(
+                "SELECT 1 FROM assets WHERE name=? AND location=? LIMIT 1",
+                (name, location),
+            ).fetchone()
+            if exists:
+                continue
+            db.execute(
+                """INSERT INTO assets
+                (id,name,sector,asset_type,location,latitude,longitude,monitoring_objective)
+                VALUES (?,?,?,?,?,?,?,?)""",
+                (str(uuid4()), name, sector, asset_type, location, lat, lon, objective),
+            )
+            added += 1
+    return added
