@@ -4,6 +4,10 @@ from datetime import datetime, timezone
 import requests
 
 EARTH_SEARCH = "https://earth-search.aws.element84.com/v1"
+COLLECTIONS = {
+    "Sentinel-2 Level-2A": "sentinel-2-l2a",
+    "Landsat Collection 2 Level-2": "landsat-c2-l2",
+}
 COLLECTION = "sentinel-2-l2a"
 USER_AGENT = "Project-Red-Eye/0.1 (open satellite catalog discovery)"
 
@@ -21,13 +25,13 @@ def point_buffer_bbox(latitude, longitude, radius_km):
     ]
 
 
-def search_sentinel2(latitude, longitude, radius_km, start_date, end_date,
-                     max_cloud=40, limit=30):
+def search_catalogue(latitude, longitude, radius_km, start_date, end_date,
+                     collection=COLLECTION, max_cloud=40, limit=30):
     if start_date > end_date:
         raise ValueError("Start date must be on or before end date.")
     bbox = point_buffer_bbox(latitude, longitude, radius_km)
     payload = {
-        "collections": [COLLECTION],
+        "collections": [collection],
         "bbox": bbox,
         "datetime": f"{start_date.isoformat()}T00:00:00Z/{end_date.isoformat()}T23:59:59Z",
         "limit": min(max(int(limit), 1), 100),
@@ -52,7 +56,7 @@ def search_sentinel2(latitude, longitude, radius_km, start_date, end_date,
             cloud = None
         if cloud is None or cloud <= float(max_cloud):
             kept.append(item)
-    return {"items": kept, "bbox": bbox, "returned": len(features), "endpoint": EARTH_SEARCH}
+    return {"items": kept, "bbox": bbox, "returned": len(features), "endpoint": EARTH_SEARCH, "collection": collection}
 
 
 def scene_summary(item):
