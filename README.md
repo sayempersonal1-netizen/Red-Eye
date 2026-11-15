@@ -28,9 +28,18 @@ Open the local Streamlit URL and enter your NASA FIRMS `MAP_KEY` in the sidebar.
 
 ## Deploy on Streamlit Community Cloud
 
-1. Create an app from this repository and select `app.py`.
-2. Add `FIRMS_MAP_KEY` in the app's Secrets settings.
-3. Deploy.
+1. Sign in at https://share.streamlit.io/ with GitHub.
+2. Connect the GitHub account and grant Streamlit access to this private repository.
+3. Create an app using repository `sayempersonal1-netizen/Red-Eye`, branch `main`, and file path `app.py`.
+4. In Advanced settings, add this under Secrets (replace the placeholder with your own key):
+
+   ```toml
+   FIRMS_MAP_KEY = "your_real_map_key"
+   ```
+
+5. Deploy. Keep the key in Streamlit Secrets; do not put it in GitHub files or chat.
+
+Streamlit's deployment instructions: https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app
 
 ## API notes
 
