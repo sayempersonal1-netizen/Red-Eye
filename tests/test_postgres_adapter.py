@@ -12,6 +12,18 @@ class PostgresAdapterTests(unittest.TestCase):
         raw.execute.assert_called_once_with(
             "SELECT * FROM assets WHERE id=%s AND latitude>%s", ("id", 1))
 
+    def test_script_splitter_preserves_dollar_quoted_function_bodies(self):
+        script = """CREATE TABLE a (id TEXT);
+        CREATE FUNCTION f() RETURNS trigger AS $
+        BEGIN
+          PERFORM 1;
+          RETURN NEW;
+        END; $ LANGUAGE plpgsql;
+        CREATE INDEX idx_a ON a(id);"""
+        statements = _PostgresConnection._split_script(script)
+        self.assertEqual(len(statements), 3)
+        self.assertIn("PERFORM 1;", statements[1])
+
     def test_insert_or_ignore_is_converted(self):
         raw = Mock()
         adapter = _PostgresConnection(raw)
