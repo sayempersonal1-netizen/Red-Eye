@@ -121,24 +121,26 @@ with st.sidebar:
     st.caption("GLOBAL INTELLIGENCE SYSTEM")
     workspace_options = ["Overview", "Monitor", "Intelligence"]
     requested_workspace = st.session_state.pop("requested_workspace", None)
-    workspace_index = workspace_options.index(requested_workspace) if requested_workspace in workspace_options else 0
+    if requested_workspace in workspace_options:
+        st.session_state["workspace_nav"] = requested_workspace
     workspace = st.radio(
-        "Workspace", workspace_options, index=workspace_index,
+        "Workspace", workspace_options, index=0, key="workspace_nav",
         label_visibility="collapsed",
     )
+    requested_section = st.session_state.pop("requested_section", None)
     if workspace == "Overview":
         page = "Global overview"
     elif workspace == "Monitor":
         monitor_options = ["Asset registry", "Satellite intelligence", "Image comparison"]
-        requested_section = st.session_state.pop("requested_section", None)
-        section_index = monitor_options.index(requested_section) if requested_section in monitor_options else 0
-        section = st.selectbox("Monitoring tools", monitor_options, index=section_index, label_visibility="collapsed")
+        if requested_section in monitor_options:
+            st.session_state["monitor_nav"] = requested_section
+        section = st.selectbox("Monitoring tools", monitor_options, key="monitor_nav", label_visibility="collapsed")
         page = section
     else:
         intelligence_options = ["Evidence & observations", "Cross-source data", "Intelligence reports", "Alert centre", "API & integrations"]
-        requested_section = st.session_state.pop("requested_section", None)
-        section_index = intelligence_options.index(requested_section) if requested_section in intelligence_options else 0
-        section = st.selectbox("Intelligence tools", intelligence_options, index=section_index, label_visibility="collapsed")
+        if requested_section in intelligence_options:
+            st.session_state["intelligence_nav"] = requested_section
+        section = st.selectbox("Intelligence tools", intelligence_options, key="intelligence_nav", label_visibility="collapsed")
         page = section
     with st.expander("System roadmap"):
         page_roadmap = st.button("View platform roadmap", use_container_width=True)
