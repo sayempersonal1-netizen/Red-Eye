@@ -20,6 +20,12 @@ RED EYE is a global intelligence platform in development for observing businesse
 - CSV exports for assets, satellite scenes and evidence records.
 - Sector coverage across energy, retail, maritime, mining, agriculture, manufacturing, logistics and infrastructure.
 
+## Current intelligence operations
+
+- One-click multi-source collection for a registered asset: Sentinel-2 and Landsat scene catalogues, Open-Meteo, OpenStreetMap, configured OpenWeather, FRED, EIA, Alpha Vantage, NASA Earthdata CMR and Planet catalogue access. Each connector fails independently and successful normalized records are persisted.
+- Evidence-first asset intelligence reports with data-quality checks, source coverage, robust median/MAD anomaly screening and Markdown/JSON exports. Forecast observations are distinguished from historical observations in freshness checks.
+- Statistical deviations are review signals, not verified real-world events. Macro-economic indicators and scene counts are not presented as facility production or sales.
+
 ## Run locally
 
 Requires Python 3.10+.
@@ -34,7 +40,11 @@ streamlit run app.py
 
 No API key is required for the current public Sentinel-2 catalogue search.
 
-## Cross-source data ingestion\n\nThe Cross-source data page can retrieve historical Open-Meteo reanalysis (no key), nearby mapped features through OpenStreetMap Overpass (no key), NASA Earthdata CMR HLS granule search, Planet PSScene catalogue search, FRED economic observations, EIA electricity and petroleum benchmark data, Alpha Vantage commodity prices and short AISstream live vessel snapshots when the relevant credentials are configured. Records are normalized and stored against the selected asset with provider, observation time, metric, value, units and metadata. Initial robust median/MAD statistical outlier screening is available after at least six observations per series; it reports a statistical deviation, not proof of an operational event. FRED/EIA observations are macro or jurisdiction-level context and are not represented as facility-specific measurements. AISstream snapshots are bounded live samples, not a complete historical vessel archive. OSM features depend on community mapping completeness.\n\n## Data source
+## Cross-source data ingestion
+
+The Cross-source data page can retrieve historical Open-Meteo reanalysis (no key), nearby mapped features through OpenStreetMap Overpass (no key), NASA Earthdata CMR HLS granule search, Planet PSScene catalogue search, FRED economic observations, EIA electricity and petroleum benchmark data, Alpha Vantage commodity prices and short AISstream live vessel snapshots when the relevant credentials are configured. Records are normalized and stored against the selected asset with provider, observation time, metric, value, units and metadata. Initial robust median/MAD statistical outlier screening is available after at least six observations per series; it reports a statistical deviation, not proof of an operational event. FRED/EIA observations are macro or jurisdiction-level context and are not represented as facility-specific measurements. AISstream snapshots are bounded live samples, not a complete historical vessel archive. OSM features depend on community mapping completeness.
+
+## Data source
 
 - **Element 84 Earth Search STAC API:** `https://earth-search.aws.element84.com/v1`
 - **Collection:** `sentinel-2-l2a`
