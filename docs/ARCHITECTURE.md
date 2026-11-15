@@ -24,7 +24,7 @@ Global commercial, industrial, economic, environmental and logistical intelligen
 
 ## Multispectral analysis foundation
 
-`redeye_vision.py` implements deterministic NDVI vegetation, NDWI water and NDBI built-up indices, valid-pixel masking, index summaries and two-date spectral change statistics. It requires calibrated, co-registered band arrays and a valid-pixel mask supplied by a raster ingestion stage; the current public STAC catalogue integration does not yet download and prepare these full-resolution bands automatically.
+`redeye_vision.py` implements deterministic NDVI vegetation, NDWI water and NDBI built-up indices. `redeye_raster.py` now reads public Earth Search COG bands for Sentinel-2 and Landsat, reprojects both dates onto a shared EPSG:3857 grid, applies Sentinel SCL or Landsat QA_PIXEL masks where present, applies STAC reflectance scale/offset metadata and calculates two-date index changes. The public path uses a bounded analysis grid rather than downloading entire global scenes; it preserves source scene IDs, timestamps, QA availability and cloud metadata.
 
 ## Production data and raster pipeline
 
@@ -32,7 +32,7 @@ The storage layer supports SQLite for local development and PostgreSQL with Post
 
 `redeye_raster.py` requests six Sentinel-2 L2A bands (red, green, blue, NIR, SWIR and SCL) from the Sentinel Hub Process API as a georeferenced GeoTIFF. It masks SCL classes outside vegetation, bare soil and water, computes NDVI/NDWI/NDBI and compares index layers only when CRS and affine transforms match. Process API mosaics are least-cloud composites within a requested time window; source acquisition timestamps are not asserted when unavailable.
 
-`redeye_raster_pipeline.py` obtains OAuth credentials, tries fallback windows for recent usable imagery, acquires a reference/current pair, checks geospatial-grid identity, persists both GeoTIFFs and a JSON change report to local or S3-compatible object storage, and writes summary metrics to the observation store. `redeye_worker.py` runs periodic provider collection and a separate scheduled raster-monitoring cycle.
+`redeye_raster_pipeline.py` supports both Sentinel Hub Process API mosaics and public STAC COG scene pairs. It persists source GeoTIFFs and JSON change reports to local or S3-compatible object storage, records reproducibility metadata in Postgres/SQLite and writes index/change metrics to the observation store. `redeye_worker.py` runs periodic provider collection and scheduled raster monitoring; when Sentinel Hub OAuth is not configured, it automatically searches public Sentinel-2 scenes and compares the latest scene with a historical reference.
 
 The Docker Compose deployment provides PostgreSQL/PostGIS, MinIO, the Streamlit application and a separate worker. Configure credentials and passwords outside the repository. For internet-facing production, add TLS termination, identity and access management, network restrictions, managed secrets, backups, restore drills, metrics/log aggregation, retention policies and horizontally scalable job orchestration.
 
@@ -44,7 +44,7 @@ The worker runs cross-source collection and multispectral monitoring on separate
 
 ## Explicit production gaps
 
-The current hosted single-instance Streamlit/SQLite deployment is not a production-grade global monitoring backend. Durable multi-user operation requires managed PostgreSQL/PostGIS, object storage for raster assets, a persistent job queue and scheduler, worker services, authentication/authorization, monitoring/observability, backups and deployment secrets. Sector-specific computer vision, complete OPIE product integration, event correlation, outbound alert delivery and high-availability distributed job orchestration remain unfinished. Sentinel Hub processing is account- and quota-dependent.
+The current hosted single-instance Streamlit/SQLite deployment is not a production-grade global monitoring backend. A self-hosted PostGIS/MinIO/worker Compose stack is now defined, but still needs deployment to a persistent server and operational hardening. Sector-specific computer vision, complete OPIE product integration, event correlation, outbound alert delivery, user authentication/authorization, high-availability distributed job orchestration, backups/restore drills and production observability remain unfinished. Sentinel Hub processing is account- and quota-dependent; public STAC COG availability and resolution vary by scene.
 
 ## Core entities
 - **Asset:** canonical facility/location identity, sector, type, coordinates, geometry, aliases and monitoring objectives.
