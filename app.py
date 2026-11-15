@@ -4,12 +4,11 @@ import json
 
 from PIL import Image
 
-import folium
 import pandas as pd
 import numpy as np
 import streamlit as st
-from folium.plugins import Fullscreen
-from streamlit_folium import st_folium
+
+from redeye_globe import build_globe_figure
 
 import redeye_imagery as imagery
 import redeye_storage as storage
@@ -103,20 +102,9 @@ def asset_label(asset):
     return f"{asset['name']} · {asset['sector']} · {asset['location']}"
 
 
-def render_asset_map(assets):
-    m = folium.Map(location=[18, 0], zoom_start=2, tiles="OpenStreetMap", control_scale=True)
-    for asset in assets:
-        popup = (
-            f"<b>{asset['name']}</b><br>{asset['sector']} · {asset['asset_type']}<br>"
-            f"{asset['location']}<br>{float(asset['latitude']):.5f}, {float(asset['longitude']):.5f}"
-        )
-        folium.Marker(
-            [asset["latitude"], asset["longitude"]], tooltip=asset["name"],
-            popup=folium.Popup(popup, max_width=320),
-            icon=folium.Icon(color="cadetblue", icon="industry", prefix="fa"),
-        ).add_to(m)
-    Fullscreen(position="topleft").add_to(m)
-    return m
+def render_asset_map(assets, center_lat=18, center_lon=0):
+    """Render a bounded orthographic globe with every valid asset in its data layers."""
+    return build_globe_figure(assets, center_lat=center_lat, center_lon=center_lon)
 
 
 st.title("🌐 RED EYE")
@@ -392,33 +380,23 @@ if page == "Global overview":
         else:
             st.caption("No numeric observations are available for charting yet.")
 
-    with st.expander("Global asset deployment + NASA satellite context", expanded=False):
-        if assets:
-            sectors_filter = st.multiselect("Filter map by sector", sorted({str(x.get("sector", "Unclassified")) for x in assets}), default=[], key="overview_sector_filter")
-            mapped = [x for x in assets if not sectors_filter or x.get("sector") in sectors_filter]
-            map_col, layer_col = st.columns([1.5, 1])
-            with layer_col:
-                gibs_layer_name = st.selectbox("NASA GIBS imagery layer", list(GIBS_LAYERS), key="overview_gibs_layer")
-                gibs_date = st.date_input("Satellite browse date", value=date.today() - timedelta(days=2), key="overview_gibs_date")
-                st.caption("NASA GIBS provides global browse tiles for visual context. It is not a substitute for facility-resolution Sentinel/Landsat analysis.")
-            deployment_map = render_asset_map(mapped)
-            gibs_layer_id = GIBS_LAYERS[gibs_layer_name]
-            gibs_tiles = (
-                "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/"
-                f"{gibs_layer_id}/default/{gibs_date.isoformat()}/"
-                "GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg"
-            )
-            folium.TileLayer(
-                tiles=gibs_tiles, attr="NASA Global Imagery Browse Services (GIBS)",
-                name=f"NASA · {gibs_layer_name}", overlay=True, control=True,
-                opacity=0.78, max_zoom=9, show=True,
-            ).add_to(deployment_map)
-            folium.LayerControl(collapsed=False).add_to(deployment_map)
-            with map_col:
-                st.caption(f"Showing {len(mapped)} of {len(assets)} registered locations · NASA layer: {gibs_layer_name}")
-                st_folium(deployment_map, use_container_width=True, height=460, returned_objects=[])
-        else:
-            st.info("No assets registered. Add a site under Monitor → Asset registry.")
+    st.markdown("### Global asset globe")
+    st.caption("A bounded, rotatable globe. Every registered asset is included; drag to rotate and inspect the far side.")
+    sectors_filter = st.multiselect(
+        "Filter globe by sector",
+        sorted({str(x.get("sector", "Unclassified")) for x in assets}),
+        default=[], key="overview_sector_filter",
+    ) if assets else []
+    mapped = [x for x in assets if not sectors_filter or x.get("sector") in sectors_filter]
+    if mapped:
+        st.caption(f"Displaying {len(mapped):,} of {len(assets):,} registered assets · orthographic globe")
+        st.plotly_chart(
+            render_asset_map(mapped), use_container_width=True,
+            config={"displayModeBar": True, "scrollZoom": False, "displaylogo": False},
+            key="overview_asset_globe",
+        )
+    else:
+        st.info("No assets match the selected sector filters.")
 
     st.divider()
     st.subheader("Analyst work queue")
@@ -530,46 +508,66 @@ if page == "Global overview":
             st.info("Sector coverage appears after assets are registered.")
 
 elif page == "Asset registry":
-    st.subheader("Global asset registry")
-    st.write("Register facilities and locations with coordinates. These records are stored in the app's SQLite database.")
-    sector = st.selectbox("Sector", SECTORS, key="registry_sector")
-    with st.form("asset_form", clear_on_submit=True):
-        name = st.text_input("Asset / facility name", placeholder="e.g. Port of Rotterdam")
-        asset_type = st.selectbox("Asset type", ASSET_TYPES[sector])
-        location = st.text_input("Location", placeholder="City, region, country")
-        col_a, col_b = st.columns(2)
-        latitude = col_a.number_input("Latitude", min_value=-90.0, max_value=90.0, value=0.0, format="%.6f")
-        longitude = col_b.number_input("Longitude", min_value=-180.0, max_value=180.0, value=0.0, format="%.6f")
-        objective = st.text_area("Monitoring objective", placeholder="What should RED EYE measure or compare at this site?")
-        submitted = st.form_submit_button("Register asset", type="primary")
-        if submitted:
-            if not name.strip() or not location.strip():
-                st.error("Enter an asset name and location.")
-            elif any(a["name"].casefold() == name.strip().casefold() and a["location"].casefold() == location.strip().casefold() for a in assets):
-                st.error("An asset with this name and location is already registered.")
-            else:
-                storage.add_asset({
-                    "name": name.strip(), "sector": sector, "asset_type": asset_type,
-                    "location": location.strip(), "latitude": latitude,
-                    "longitude": longitude, "monitoring_objective": objective.strip(),
-                })
-                st.success(f"Registered {name.strip()}.")
-                st.rerun()
-
+    st.title("Asset directory")
+    st.caption("The operational index behind RED EYE. Every record in this directory is plotted on the global globe and can be opened as an intelligence profile.")
     assets = storage.list_assets()
+    reg_metrics = st.columns(4)
+    reg_metrics[0].metric("Assets on globe", f"{len(assets):,}")
+    reg_metrics[1].metric("Sectors represented", f"{len({x.get('sector') for x in assets}):,}")
+    reg_metrics[2].metric("Satellite scenes", f"{len(scenes):,}")
+    reg_metrics[3].metric("Evidence records", f"{len(observations) + len(storage.list_external_observations(limit=5000)):,}")
+
     if assets:
+        st.plotly_chart(
+            render_asset_map(assets), use_container_width=True,
+            config={"displayModeBar": True, "scrollZoom": False, "displaylogo": False},
+            key="registry_asset_globe",
+        )
+        st.caption("All directory assets are included in the globe. Rotate it to inspect locations on the far hemisphere; sector filters are available on the global overview.")
         st.dataframe(pd.DataFrame(assets), use_container_width=True, hide_index=True)
-        st.download_button("Export asset registry CSV", pd.DataFrame(assets).to_csv(index=False).encode("utf-8"), "red-eye-assets.csv", "text/csv")
-        delete_choice = st.selectbox("Remove an asset", ["— Select —"] + [asset_label(a) for a in assets])
-        if delete_choice != "— Select —":
-            selected = next(a for a in assets if asset_label(a) == delete_choice)
-            st.warning("Deleting an asset also deletes its linked scene and observation records.")
-            if st.button("Delete selected asset", type="secondary"):
-                storage.delete_asset(selected["id"])
-                st.success("Asset and linked records deleted.")
-                st.rerun()
+        st.download_button(
+            "Export asset directory CSV",
+            pd.DataFrame(assets).to_csv(index=False).encode("utf-8"),
+            "red-eye-assets.csv", "text/csv",
+        )
     else:
-        st.info("No assets registered yet.")
+        st.info("The directory is empty. Assets will appear here as discovery and curation populate the registry.")
+
+    with st.expander("Optional administration · add or remove a target", expanded=False):
+        st.caption("You do not need to use this to view RED EYE. It is only for manually adding a known target or removing an incorrect entry.")
+        sector = st.selectbox("Sector", SECTORS, key="registry_sector")
+        with st.form("asset_form", clear_on_submit=True):
+            name = st.text_input("Asset / facility name", placeholder="e.g. Port of Rotterdam")
+            asset_type = st.selectbox("Asset type", ASSET_TYPES[sector])
+            location = st.text_input("Location", placeholder="City, region, country")
+            col_a, col_b = st.columns(2)
+            latitude = col_a.number_input("Latitude", min_value=-90.0, max_value=90.0, value=0.0, format="%.6f")
+            longitude = col_b.number_input("Longitude", min_value=-180.0, max_value=180.0, value=0.0, format="%.6f")
+            objective = st.text_area("Monitoring objective", placeholder="What should RED EYE measure or compare at this site?")
+            submitted = st.form_submit_button("Add target to directory", type="primary")
+            if submitted:
+                if not name.strip() or not location.strip():
+                    st.error("Enter an asset name and location.")
+                elif any(a["name"].casefold() == name.strip().casefold() and a["location"].casefold() == location.strip().casefold() for a in assets):
+                    st.error("An asset with this name and location is already in the directory.")
+                else:
+                    storage.add_asset({
+                        "name": name.strip(), "sector": sector, "asset_type": asset_type,
+                        "location": location.strip(), "latitude": latitude,
+                        "longitude": longitude, "monitoring_objective": objective.strip(),
+                    })
+                    st.success(f"Added {name.strip()} to the directory.")
+                    st.rerun()
+
+        if assets:
+            delete_choice = st.selectbox("Remove an incorrect target", ["— Select —"] + [asset_label(a) for a in assets])
+            if delete_choice != "— Select —":
+                selected = next(a for a in assets if asset_label(a) == delete_choice)
+                st.warning("Removing an asset also deletes its linked scene and observation records.")
+                if st.button("Remove selected target", type="secondary"):
+                    storage.delete_asset(selected["id"])
+                    st.success("Target and linked records removed.")
+                    st.rerun()
 
 
 elif page == "Asset intelligence":
@@ -597,7 +595,11 @@ elif page == "Asset intelligence":
             st.caption(f"Monitoring objective: {selected_asset['monitoring_objective']}")
         meta_left, meta_right = st.columns([1.4, 1])
         with meta_left:
-            st_folium(render_asset_map([selected_asset]), use_container_width=True, height=280, returned_objects=[], key=f"asset_profile_map_{asset_id}")
+            st.plotly_chart(
+                render_asset_map([selected_asset], center_lat=float(selected_asset["latitude"]), center_lon=float(selected_asset["longitude"])),
+                use_container_width=True, config={"displayModeBar": False, "scrollZoom": False, "displaylogo": False},
+                key=f"asset_profile_globe_{asset_id}",
+            )
         with meta_right:
             st.markdown("**Site reference**")
             st.code(f"{float(selected_asset['latitude']):.6f}, {float(selected_asset['longitude']):.6f}")
