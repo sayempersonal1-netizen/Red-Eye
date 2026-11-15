@@ -138,7 +138,10 @@ try:
     else:
         filtered = raw.copy()
         if min_confidence != "All" and "confidence" in filtered.columns:
-            filtered = filtered[filtered["confidence"].astype(str).str.lower() == min_confidence]
+            normalized = filtered["confidence"].astype(str).str.lower().replace(
+                {"h": "high", "n": "nominal", "l": "low"}
+            )
+            filtered = filtered[normalized == min_confidence]
         st.success(f"Loaded {len(raw):,} detections from NASA FIRMS.")
     # Normalize source confidence labels while preserving original FIRMS values.
     confidence_values = raw.get("confidence", pd.Series(index=raw.index, dtype=str)).astype(str).str.lower()
