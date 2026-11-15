@@ -6,6 +6,18 @@ import redeye_worker
 
 
 class WorkerTests(unittest.TestCase):
+    def test_startup_job_returns_none_after_failure(self):
+        with patch("redeye_worker.LOG.exception") as log_exception:
+            result = redeye_worker._run_startup_job(
+                "test job", lambda: (_ for _ in ()).throw(RuntimeError("temporary failure"))
+            )
+        self.assertIsNone(result)
+        log_exception.assert_called_once()
+
+    def test_startup_job_returns_successful_result(self):
+        result = redeye_worker._run_startup_job("test job", lambda: {"ok": True})
+        self.assertEqual(result, {"ok": True})
+
     @patch("redeye_secrets.get_secret_values", return_value=[])
     @patch("redeye_storage.init_db")
     @patch("redeye_storage.list_assets")
