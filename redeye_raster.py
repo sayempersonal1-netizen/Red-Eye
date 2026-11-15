@@ -100,6 +100,14 @@ def _stac_asset_href(item, aliases, required=True):
     return None, None
 
 
+def _require_qa_asset(item):
+    """Return a scene QA asset or fail closed rather than comparing cloudy pixels."""
+    href, key = _stac_asset_href(item, ("qa_pixel", "scl", "SCL", "QA_PIXEL"), required=False)
+    if not href:
+        raise ValueError("STAC scene has no SCL/QA_PIXEL asset; refusing an unmasked comparison.")
+    return href, key
+
+
 def fetch_stac_scene(item, bbox, width=1024, height=1024):
     """Read public Earth Search COG bands into a common EPSG:3857 grid."""
     from rasterio.warp import reproject, transform_bounds
@@ -146,12 +154,7 @@ def fetch_stac_scene(item, bbox, width=1024, height=1024):
             output[finite] += float(offset)
         bands[name] = output
 
-    qa_aliases = ("qa_pixel", "scl", "SCL", "QA_PIXEL")
-    qa_href, qa_key = _stac_asset_href(item, qa_aliases, required=False)
-    if not qa_href:
-        raise ValueError(
-            "STAC scene has no SCL/QA_PIXEL asset; refusing an unmasked comparison."
-        )
+    qa_href, qa_key = _require_qa_asset(item)
     valid = np.ones((grid["height"], grid["width"]), dtype=bool)
     for band in bands.values():
         valid &= np.isfinite(band)
