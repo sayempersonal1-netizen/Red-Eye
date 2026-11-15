@@ -102,8 +102,9 @@ def asset_label(asset):
     return f"{asset['name']} · {asset['sector']} · {asset['location']}"
 
 
+@st.cache_data(ttl=300, show_spinner=False)
 def render_asset_map(assets, center_lat=18, center_lon=0):
-    """Render a bounded orthographic globe with every valid asset in its data layers."""
+    """Cache the globe figure so ordinary Streamlit reruns do not rebuild it."""
     return build_globe_figure(assets, center_lat=center_lat, center_lon=center_lon)
 
 
@@ -392,7 +393,7 @@ if page == "Global overview":
         st.caption(f"Displaying {len(mapped):,} of {len(assets):,} registered assets · orthographic globe")
         st.plotly_chart(
             render_asset_map(mapped), use_container_width=True,
-            config={"displayModeBar": True, "scrollZoom": False, "displaylogo": False},
+            config={"displayModeBar": False, "scrollZoom": False, "displaylogo": False, "responsive": True},
             key="overview_asset_globe",
         )
     else:
@@ -597,7 +598,7 @@ elif page == "Asset intelligence":
         with meta_left:
             st.plotly_chart(
                 render_asset_map([selected_asset], center_lat=float(selected_asset["latitude"]), center_lon=float(selected_asset["longitude"])),
-                use_container_width=True, config={"displayModeBar": False, "scrollZoom": False, "displaylogo": False},
+                use_container_width=True, config={"displayModeBar": False, "scrollZoom": False, "displaylogo": False, "responsive": True},
                 key=f"asset_profile_globe_{asset_id}",
             )
         with meta_right:
