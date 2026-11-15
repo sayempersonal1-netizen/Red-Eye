@@ -567,7 +567,7 @@ elif page == "Cross-source data":
         fred_keys = secrets_manager.get_secret_values("FRED_API_KEY")
         eia_keys = secrets_manager.get_secret_values("EIA_API_KEY")
         ais_keys = secrets_manager.get_secret_values("AISSTREAM_API_KEY")
-        st.caption(f"Detected credentials — FRED: {len(fred_keys)} · EIA: {len(eia_keys)} · AISstream: {len(ais_keys)} · Planet: {len(secrets_manager.get_secret_values('PLANET_API_KEY'))} · NASA Earthdata: {len(secrets_manager.get_secret_values('NASA_EARTHDATA_TOKEN'))}. Keys remain in the central vault.")
+        st.caption(f"Detected credentials — FRED: {len(fred_keys)} · EIA: {len(eia_keys)} · AISstream: {len(ais_keys)} · Planet: {len(secrets_manager.get_secret_values('PLANET_API_KEY'))} · NASA Earthdata: {len(secrets_manager.get_secret_values('NASA_EARTHDATA_TOKEN'))}. Alpha Vantage credentials are also read from the central vault; keys are never displayed.")
         alpha_keys = secrets_manager.get_secret_values("ALPHAVANTAGE_API_KEY")
         with st.expander("Global commodity price context (Alpha Vantage)", expanded=bool(alpha_keys)):
             st.caption("Retrieves provider-sourced commodity price series. These are market benchmarks, not measurements of a specific facility's production or inventory.")
@@ -929,8 +929,8 @@ elif page == "API & integrations":
 
     st.markdown("### Integration status")
     st.write(
-        "- **Working now:** Sentinel-2/Landsat STAC discovery; Sentinel Hub automatic two-date RGB retrieval and deterministic pixel comparison when configured; Open-Meteo, OpenStreetMap, NASA CMR, Planet catalogue, FRED, EIA, Alpha Vantage and AISstream ingestion; normalized persistent observations; initial robust statistical outlier screening.\\n"
-        "- **Credentials remain in the central vault:** provider access depends on configured keys, account permissions, quotas and licensing.\\n"
+        "- **Working now:** Sentinel-2/Landsat STAC discovery; Sentinel Hub automatic two-date RGB retrieval and deterministic pixel comparison when configured; Open-Meteo, OpenStreetMap, NASA CMR, Planet catalogue, FRED, EIA, Alpha Vantage and AISstream ingestion; normalized persistent observations; initial robust statistical outlier screening.\n"
+        "- **Credentials remain in the central vault:** provider access depends on configured keys, account permissions, quotas and licensing.\n"
         "- **Still being built:** full-resolution raster ingestion, cloud masking and rigorous geospatial co-registration, sector-specific computer vision, documented OPIE product integration, cross-source event correlation, scheduled monitoring, alerts and production database/storage."
     )
     st.caption(
