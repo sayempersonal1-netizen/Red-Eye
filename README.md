@@ -61,6 +61,14 @@ For a self-hosted Linux server with Docker Engine and the Compose plugin:
 4. Start the stack with `docker compose up -d --build`.
 5. Open `http://YOUR_SERVER:8501`. Restrict access with a firewall and HTTPS reverse proxy before exposing it publicly.
 
+If you are migrating an existing SQLite deployment, copy its database to `data/redeye.db` and its `data/objects` directory to the same server, then run the one-time migration after the stack is available:
+
+```bash
+docker compose run --rm -v "$PWD/data:/app/data" app python redeye_migrate.py
+```
+
+The migration remaps existing assets, evidence, scenes, observations, alerts and raster-product records into PostGIS, and uploads local raster artifacts to MinIO when configured. Keep a backup of the source database and object directory until the migration is verified.
+
 The worker defaults to daily collection and daily raster checks to limit provider quota usage. Tune the `REDEYE_MONITOR_*` and `REDEYE_RASTER_*` settings after checking each provider's plan and rate limits. PostgreSQL and MinIO use named Docker volumes for persistence.
 
 **Deployment boundary:** the existing Streamlit Community Cloud instance does not automatically acquire this PostGIS database, MinIO storage or background worker. The Compose stack must be deployed on a persistent server (or equivalent managed services) and its app URL configured separately. The repository contains the deployment configuration; it does not provision a server, DNS, TLS certificate or cloud account.
