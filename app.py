@@ -23,22 +23,31 @@ storage.seed_starter_assets()
 
 st.markdown("""
 <style>
-.block-container {padding-top:1rem;padding-bottom:2.5rem;max-width:1900px}
-[data-testid="stMetric"] {background:#111b29;border:1px solid #26364a;padding:15px 16px;border-radius:8px}
-[data-testid="stMetricLabel"] {color:#9eafc2;font-size:.78rem;letter-spacing:.045em;text-transform:uppercase}
-div[data-testid="stMetricValue"] {font-size:1.55rem;font-weight:650;color:#edf4fb}
+:root {--re-ink:#07111d;--re-panel:#0d1a28;--re-panel-2:#122235;--re-line:#24384a;--re-muted:#91a5b8;--re-text:#e8f0f6;--re-accent:#b8e35a;--re-cyan:#62d4d0}
+.stApp {background:radial-gradient(ellipse at 82% 0%,rgba(42,91,111,.16),transparent 38%),linear-gradient(180deg,#07111d 0%,#081522 100%);color:var(--re-text)}
+.block-container {padding-top:1.45rem;padding-bottom:3rem;max-width:1740px}
+[data-testid="stHeader"] {background:rgba(7,17,29,.82)}
+[data-testid="stMetric"] {background:linear-gradient(145deg,#102235,#0b1927);border:1px solid var(--re-line);padding:17px 18px;border-radius:11px;box-shadow:0 8px 26px rgba(0,0,0,.12)}
+[data-testid="stMetricLabel"] {color:var(--re-muted);font-size:.72rem;letter-spacing:.11em;text-transform:uppercase}
+div[data-testid="stMetricValue"] {font-size:1.72rem;font-weight:680;color:#f3f7fa;letter-spacing:-.035em}
 div[data-testid="stMetricDelta"] {font-size:.78rem}
-section[data-testid="stSidebar"] {border-right:1px solid #26364a}
-section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {color:#9eafc2}
-h1,h2,h3 {letter-spacing:-.025em}
-h1 {font-size:2rem!important}
-h2 {font-size:1.35rem!important}
-h3 {font-size:1.05rem!important}
-[data-testid="stDataFrame"] {border:1px solid #26364a;border-radius:8px}
-div.stButton > button[kind="primary"] {background:#d97706;border-color:#d97706;color:#111827;font-weight:650}
-div.stButton > button {border-radius:6px}
-hr {border-color:#26364a}
-div[data-testid="stAlert"] {border-radius:7px}
+section[data-testid="stSidebar"] {background:#081522;border-right:1px solid #1e3244}
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {color:#9bb0c2}
+section[data-testid="stSidebar"] [data-testid="stRadio"] label {padding:.32rem .2rem}
+h1,h2,h3 {letter-spacing:-.035em;color:#f0f5f8}
+h1 {font-size:2.15rem!important;font-weight:720!important}
+h2 {font-size:1.42rem!important;font-weight:680!important}
+h3 {font-size:1.08rem!important;font-weight:650!important}
+[data-testid="stDataFrame"] {border:1px solid var(--re-line);border-radius:10px;overflow:hidden}
+[data-testid="stPlotlyChart"],[data-testid="stVegaLiteChart"] {background:#0c1a28;border:1px solid var(--re-line);border-radius:11px;padding:8px}
+div.stButton > button[kind="primary"] {background:var(--re-accent);border:1px solid var(--re-accent);color:#14200b;font-weight:750;letter-spacing:.01em}
+div.stButton > button {border-radius:8px;min-height:2.55rem;border-color:#30465a}
+div.stButton > button:hover {border-color:var(--re-cyan);color:#f4fbff}
+div[data-testid="stAlert"] {border-radius:10px;border:1px solid var(--re-line)}
+div[data-testid="stExpander"] {border:1px solid var(--re-line);border-radius:10px;background:rgba(12,26,40,.52)}
+div[data-testid="stTabs"] button {font-weight:650}
+hr {border-color:#203448}
+small,.stCaption {color:var(--re-muted)}
 </style>
 """, unsafe_allow_html=True)
 
