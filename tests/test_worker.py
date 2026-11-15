@@ -27,12 +27,27 @@ class WorkerTests(unittest.TestCase):
         list_assets.return_value = [asset]
         search.return_value = {"items": items}
         collect.return_value = {"asset": "Test site", "raster_product_id": "product-1"}
-        result = redeye_worker.run_raster_cycle()
+        with patch("redeye_worker.screen_all_assets", return_value=0):
+            result = redeye_worker.run_raster_cycle()
         self.assertEqual(result["provider"], "Earth Search public STAC")
         self.assertEqual(result["assets_processed"], 1)
         self.assertEqual(result["results"][0]["raster_product_id"], "product-1")
         collect.assert_called_once()
 
+
+
+    @patch("redeye_worker.screen_asset_intelligence")
+    def test_screen_all_assets_aggregates_alert_counts(self, screen):
+        screen.side_effect = [2, 0, 1]
+        assets = [{"name": "A"}, {"name": "B"}, {"name": "C"}]
+        self.assertEqual(redeye_worker.screen_all_assets(assets), 3)
+        self.assertEqual(screen.call_count, 3)
+
+    @patch("redeye_worker.screen_asset_intelligence", side_effect=RuntimeError("bad record"))
+    def test_screening_failure_does_not_stop_other_assets(self, screen):
+        assets = [{"name": "A"}, {"name": "B"}]
+        self.assertEqual(redeye_worker.screen_all_assets(assets), 0)
+        self.assertEqual(screen.call_count, 2)
 
 if __name__ == "__main__":
     unittest.main()
