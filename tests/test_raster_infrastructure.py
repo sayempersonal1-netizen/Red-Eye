@@ -53,6 +53,31 @@ class RasterTests(unittest.TestCase):
         self.assertIn("NDVI", result["comparisons"])
         self.assertEqual(result["comparisons"]["NDVI"]["changed_pixels"], 1024)
 
+    def test_geotiff_export_preserves_geospatial_grid(self):
+        scene = {
+            "bands": {name: np.ones((8, 8), dtype=np.float32)
+                      for name in ("red", "green", "blue", "nir", "swir")},
+            "scl": np.full((8, 8), 4, dtype=np.float32),
+            "transform": tuple(from_bounds(90, 23, 91, 24, 8, 8)),
+            "crs": "EPSG:4326",
+        }
+        content = raster.geotiff_bytes(scene)
+        with MemoryFile(content) as memory:
+            with memory.open() as dataset:
+                self.assertEqual(dataset.count, 6)
+                self.assertEqual(dataset.crs.to_string(), "EPSG:4326")
+                self.assertEqual(dataset.width, 8)
+                self.assertEqual(dataset.descriptions[3], "B08 near infrared reflectance")
+
+    def test_no_common_valid_pixels_is_not_reported_as_zero_change(self):
+        def make_scene(valid):
+            bands = {name: np.full((4, 4), value, dtype=np.float32)
+                     for name, value in (("red", .2), ("green", .3), ("blue", .1),
+                                         ("nir", .6), ("swir", .25))}
+            return {"bands": bands, "valid_mask": np.full((4, 4), valid, dtype=bool)}
+        with self.assertRaisesRegex(ValueError, "No common valid pixels"):
+            raster.compare_multispectral(make_scene(False), make_scene(True))
+
     def test_object_store_local_round_trip(self):
         with tempfile.TemporaryDirectory() as folder:
             store = ObjectStore(local_root=folder)
