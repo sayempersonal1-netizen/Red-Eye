@@ -177,10 +177,20 @@ def render_oil_workspace(storage, oil_assets):
 
     st.divider()
     st.markdown("## Live oil-shipping corridors")
-    st.caption("AIS position reports from major oil routes. Vessel type is not present in the current position-only connector, so this feed must not label every ship as an oil tanker.")
-    lane_index = (date.today().toordinal() // 1) % len(OIL_LANES)
+    st.caption("AIS position reports enriched with static vessel identity data. Only AIS ship types 80–89 (tanker class) are shown; vessels without a reported type are excluded.")
+    from datetime import datetime, timezone
+    lane_index = (int(datetime.now(timezone.utc).timestamp()) // 900) % len(OIL_LANES)
     vessel_data = _vessel_snapshot(ais, lane_index)
-    rows = vessel_data.get("rows", [])
+    all_rows = vessel_data.get("rows", [])
+    rows = []
+    for row in all_rows:
+        meta = row.get("metadata") or {}
+        try:
+            ship_type = int(meta.get("ship_type"))
+        except (TypeError, ValueError):
+            continue
+        if 80 <= ship_type <= 89:
+            rows.append(row)
     if rows:
         points = []
         for row in rows:
@@ -188,6 +198,7 @@ def render_oil_workspace(storage, oil_assets):
             try:
                 points.append({"Name": meta.get("ship_name") or f"MMSI {meta.get('mmsi')}",
                                "Latitude": float(meta["latitude"]), "Longitude": float(meta["longitude"]),
+                               "Vessel type": meta.get("ship_type"), "Destination": meta.get("destination"),
                                "Speed (knots)": meta.get("speed_over_ground"),
                                "Course": meta.get("course_over_ground"), "Reported (UTC)": row.get("observed_at"),
                                "MMSI": meta.get("mmsi")})
@@ -209,7 +220,7 @@ def render_oil_workspace(storage, oil_assets):
         else:
             st.info("AISstream returned no valid vessel positions in this sample.")
     else:
-        st.info(f"No live positions returned for {vessel_data.get('lane')}. {vessel_data.get('error') or 'The corridor may be quiet or the provider may not have returned messages.'}")
+        st.info(f"No classified oil tankers returned for {vessel_data.get('lane')}. {vessel_data.get('error') or 'The corridor may be quiet, or AIS static vessel-type data was not broadcast during this sample.'}")
     st.caption(f"Corridor sampled: {vessel_data.get('lane')} · Snapshot window: 8 seconds · Cache: 15 minutes. This is not continuous global AIS coverage.")
 
     st.divider()
