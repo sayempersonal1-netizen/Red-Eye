@@ -80,7 +80,7 @@ def start_embedded_scheduler():
         return None
     scheduler = BackgroundScheduler(timezone="UTC", daemon=True)
     scheduler.add_job(_embedded_heartbeat, "interval", minutes=2, id="redeye_app_heartbeat", max_instances=1, coalesce=True)
-    scheduler.add_job(_embedded_global_collection, "interval", minutes=60, id="redeye_app_global_discovery", next_run_time=None, max_instances=1, coalesce=True)
+    scheduler.add_job(_embedded_global_collection, "interval", minutes=60, id="redeye_app_global_discovery", max_instances=1, coalesce=True)
     scheduler.add_job(_embedded_asset_collection, "interval", hours=24, id="redeye_app_asset_collection", max_instances=1, coalesce=True)
     scheduler.add_job(_embedded_raster_collection, "interval", hours=24, id="redeye_app_raster_collection", max_instances=1, coalesce=True)
     scheduler.start()
