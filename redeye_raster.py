@@ -89,6 +89,38 @@ def fetch_multispectral(token, bbox, observation_date, window_days=3,
     }
 
 
+def analyze_arrays(previous, current, threshold=0.15):
+    """Compare two already co-registered reflectance dictionaries without network I/O."""
+    required = ("red", "green", "blue", "nir", "swir")
+    for scene in (previous, current):
+        if any(name not in scene["bands"] for name in required):
+            raise ValueError("All five reflectance bands are required.")
+    previous_mask = np.asarray(previous.get("valid", previous.get("valid_mask")), dtype=bool)
+    current_mask = np.asarray(current.get("valid", current.get("valid_mask")), dtype=bool)
+    if previous_mask.shape != current_mask.shape:
+        raise ValueError("Scenes must be aligned to the same grid.")
+    common = previous_mask & current_mask
+    if not common.any():
+        raise ValueError("No common valid pixels remain after masking.")
+    index_pairs = {
+        "NDVI": ("nir", "red"), "NDWI": ("green", "nir"), "NDBI": ("swir", "nir")
+    }
+    results = {}
+    for name, (numerator, denominator) in index_pairs.items():
+        old = (ndvi if name == "NDVI" else ndwi if name == "NDWI" else ndbi)(
+            previous["bands"][numerator], previous["bands"][denominator], common)
+        new = (ndvi if name == "NDVI" else ndwi if name == "NDWI" else ndbi)(
+            current["bands"][numerator], current["bands"][denominator], common)
+        comparison = compare_index_layers(old, new, threshold=threshold, valid_mask=common)
+        results[name] = {key: value for key, value in comparison.items()
+                         if key not in ("difference", "changed_mask")}
+    return {
+        "valid_pixels": int(common.sum()),
+        "valid_pixel_percent": float(100 * common.sum() / common.size),
+        "indices": results,
+    }
+
+
 def analyze_multispectral(scene):
     bands, mask = scene["bands"], scene["valid_mask"]
     indices = {
