@@ -578,7 +578,7 @@ elif page == "Cross-source data":
         fred_keys = secrets_manager.get_secret_values("FRED_API_KEY")
         eia_keys = secrets_manager.get_secret_values("EIA_API_KEY")
         ais_keys = secrets_manager.get_secret_values("AISSTREAM_API_KEY")
-        st.caption(f"Detected credentials — FRED: {len(fred_keys)} · EIA: {len(eia_keys)} · AISstream: {len(ais_keys)} · Planet: {len(secrets_manager.get_secret_values('PLANET_API_KEY'))} · NASA Earthdata: {len(secrets_manager.get_secret_values('NASA_EARTHDATA_TOKEN'))}. OpenWeather: {len(secrets_manager.get_secret_values("OPENWEATHER_API_KEY"))} · Alpha Vantage credentials are also read from the central vault; keys are never displayed.")
+        st.caption(f"Detected credentials — FRED: {len(fred_keys)} · EIA: {len(eia_keys)} · AISstream: {len(ais_keys)} · Planet: {len(secrets_manager.get_secret_values('PLANET_API_KEY'))} · NASA Earthdata: {len(secrets_manager.get_secret_values('NASA_EARTHDATA_TOKEN'))}. OpenWeather: {len(secrets_manager.get_secret_values('OPENWEATHER_API_KEY'))} · Alpha Vantage credentials are also read from the central vault; keys are never displayed.")
         openweather_keys = secrets_manager.get_secret_values("OPENWEATHER_API_KEY")
         with st.expander("OpenWeather current conditions & 5-day forecast", expanded=bool(openweather_keys)):
             st.caption("Retrieves current weather observations and a 5-day forecast at the registered asset coordinates. Forecast values are stored separately from observed weather.")
