@@ -48,11 +48,18 @@ def assess_data_quality(asset, external_records, scenes, observations, now=None)
     checks.append({"check": "Asset coordinates", "passed": coordinates_ok,
                    "detail": "Valid latitude/longitude" if coordinates_ok else "Missing or invalid coordinates"})
     all_times = []
+    observation_times = []
+    future_count = 0
     for row in list(external_records) + list(scenes) + list(observations):
         parsed = _parse_time(row.get("observed_at") or row.get("acquired_at") or row.get("datetime"))
         if parsed:
             all_times.append(parsed)
-    future_count = sum(1 for stamp in all_times if stamp > now.replace(microsecond=0))
+            metric = str(row.get("metric") or "").lower()
+            metadata = _safe_metadata(row.get("metadata") or row.get("metadata_json"))
+            is_forecast = metric.startswith("forecast_") or "forecast" in str(metadata.get("source_product", "")).lower()
+            if not is_forecast:
+                observation_times.append(parsed)
+                future_count += parsed > now.replace(microsecond=0)
     checks.append({"check": "Timestamp integrity", "passed": future_count == 0,
                    "detail": f"{future_count} future-dated records; {len(all_times)} parseable timestamps"})
     malformed = 0
@@ -66,7 +73,7 @@ def assess_data_quality(asset, external_records, scenes, observations, now=None)
                    "detail": f"{malformed} invalid numeric records across {len(external_records)} observations"})
     checks.append({"check": "Evidence provenance", "passed": bool(external_records or scenes or observations),
                    "detail": f"{len(external_records)} external measurements, {len(scenes)} satellite scenes, {len(observations)} manual evidence records"})
-    latest = max(all_times) if all_times else None
+    latest = max(observation_times) if observation_times else None
     age_days = (now - latest).total_seconds() / 86400 if latest else None
     checks.append({"check": "Data freshness", "passed": age_days is not None and age_days <= 45,
                    "detail": "No timestamped evidence available" if age_days is None else f"Newest timestamp is {age_days:.1f} days old"})
