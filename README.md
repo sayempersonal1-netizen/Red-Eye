@@ -96,7 +96,7 @@ The repository includes a Docker Compose deployment with separate Streamlit and 
 7. Open the app at `http://localhost:8501`. MinIO administration is available at `http://localhost:9001`.
 8. Inspect the worker with `docker compose logs -f worker`.
 
-The worker performs scheduled provider collection and a separate daily Sentinel-2 multispectral comparison for each registered asset when Sentinel Hub credentials are configured. Tune the intervals, search radius, cloud threshold and output resolution with the `REDEYE_*` environment settings. Provider quotas, account entitlements, image availability and operating costs still apply.
+The worker performs scheduled provider collection and a separate daily Sentinel-2 multispectral comparison for each registered asset. It uses public Earth Search COG scenes without a Sentinel Hub key and falls back to that route if Sentinel Hub processing fails. Configure Sentinel Hub OAuth only if you want the optional Process API mosaic route. Tune intervals, search radius, cloud threshold and output resolution with the `REDEYE_*` environment settings. Provider quotas, account entitlements, image availability and operating costs still apply.
 
 The default local Docker passwords are examples only. Do not expose MinIO/PostgreSQL administration ports publicly without TLS, firewall rules, strong credentials and an operational backup policy. This Compose stack is a self-hosted single-node deployment baseline, not a high-availability managed service.
 
