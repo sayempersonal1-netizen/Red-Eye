@@ -91,7 +91,8 @@ def collect_stac_pair(asset, previous_item, current_item, bbox, storage,
                           "current_scene": current["metadata"]["scene_id"],
                           "threshold": result["threshold"]}},
         ])
-    saved = storage.save_external_observations(asset["id"], "Sentinel-2 STAC multispectral analysis", rows)
+    source_name = "Landsat" if "landsat" in str(current_item.get("collection") or "").lower() else "Sentinel-2"
+    saved = storage.save_external_observations(asset["id"], f"{source_name} STAC multispectral analysis", rows)
     return {"asset": asset["name"], "previous": previous["metadata"],
             "current": current["metadata"], "comparison": comparison,
             "raster_product_id": stored["id"], "saved_observations": saved,
