@@ -1665,7 +1665,7 @@ elif page == "Cross-source data":
         fred_keys = secrets_manager.get_secret_values("FRED_API_KEY")
         eia_keys = secrets_manager.get_secret_values("EIA_API_KEY")
         ais_keys = secrets_manager.get_secret_values("AISSTREAM_API_KEY")
-        st.caption(f"Detected credentials — FRED: {len(fred_keys)} · EIA: {len(eia_keys)} · AISstream: {len(ais_keys)} · Planet: {len(secrets_manager.get_secret_values('PLANET_API_KEY'))} · NASA Earthdata: {len(secrets_manager.get_secret_values('NASA_EARTHDATA_TOKEN'))}. OpenWeather: {len(secrets_manager.get_secret_values('OPENWEATHER_API_KEY'))} · Alpha Vantage credentials are also read from the central vault; keys are never displayed.")
+        st.caption(f"Connected credentials — FRED: {len(fred_keys)} · AISstream: {len(ais_keys)} · Planet: {len(secrets_manager.get_secret_values('PLANET_API_KEY'))} · NASA Earthdata: {len(secrets_manager.get_secret_values('NASA_EARTHDATA_TOKEN'))} · OpenWeather: {len(secrets_manager.get_secret_values('OPENWEATHER_API_KEY'))}. EIA is not connected; Alpha Vantage credentials are also read from the central vault. Keys are never displayed.")
         openweather_keys = secrets_manager.get_secret_values("OPENWEATHER_API_KEY")
         with st.expander("OpenWeather current conditions & 5-day forecast", expanded=bool(openweather_keys)):
             st.caption("Retrieves current weather observations and a 5-day forecast at the registered asset coordinates. Forecast values are stored separately from observed weather.")
@@ -1736,36 +1736,40 @@ elif page == "Cross-source data":
                     st.success(f"Retrieved and stored {count} FRED observations for {fred_series.upper()}.")
                 except Exception as exc:
                     st.error(f"FRED retrieval failed: {type(exc).__name__}: {exc}")
-        with st.expander("US Energy Information Administration", expanded=bool(eia_keys)):
-            eia_state = st.text_input("US state code (or US aggregate)", value="US", max_chars=2).upper()
-            eia_sector = st.selectbox("Electricity sector", ["IND", "COM", "RES", "ALL"], index=0)
-            eia_oil_series = st.selectbox(
-                "Petroleum benchmark series",
-                ["PET.RWTC.D", "PET.RBRTE.D"],
-                format_func=lambda value: "WTI Cushing spot price" if value == "PET.RWTC.D" else "Brent Europe spot price",
-            )
-            if st.button("Retrieve EIA petroleum benchmark", disabled=not eia_keys):
-                try:
-                    result, key_slot = try_provider_credentials(
-                        eia_keys, lambda key: cross_data.fetch_eia_series(key, eia_oil_series),
-                    )
-                    count = storage.save_external_observations(
-                        selected_asset["id"], result["source"], result["rows"]
-                    )
-                    st.success(f"Retrieved and stored {count} EIA petroleum price observations.")
-                except Exception as exc:
-                    st.error(f"EIA petroleum retrieval failed: {type(exc).__name__}: {exc}")
-            if st.button("Retrieve EIA electricity data", disabled=not eia_keys):
-                try:
-                    result, key_slot = try_provider_credentials(
-                        eia_keys, lambda key: cross_data.fetch_eia_electricity(key, eia_state, eia_sector),
-                    )
-                    count = storage.save_external_observations(
-                        selected_asset["id"], result["source"], result["rows"]
-                    )
-                    st.success(f"Retrieved and stored {count} EIA observations.")
-                except Exception as exc:
-                    st.error(f"EIA retrieval failed: {type(exc).__name__}: {exc}")
+        with st.expander("EIA energy statistics", expanded=False):
+            if not eia_keys:
+                st.info("Unavailable — no EIA API key is configured. RED EYE will not request EIA data or count this provider as connected. Other market sources may still provide relevant benchmarks.")
+            else:
+                st.caption("EIA access is configured. Requests below retrieve US energy statistics; coverage depends on the selected series and provider availability.")
+                eia_state = st.text_input("US state code (or US aggregate)", value="US", max_chars=2).upper()
+                eia_sector = st.selectbox("Electricity sector", ["IND", "COM", "RES", "ALL"], index=0)
+                eia_oil_series = st.selectbox(
+                    "Petroleum benchmark series",
+                    ["PET.RWTC.D", "PET.RBRTE.D"],
+                    format_func=lambda value: "WTI Cushing spot price" if value == "PET.RWTC.D" else "Brent Europe spot price",
+                )
+                if st.button("Retrieve EIA petroleum benchmark", disabled=not eia_keys):
+                    try:
+                        result, key_slot = try_provider_credentials(
+                            eia_keys, lambda key: cross_data.fetch_eia_series(key, eia_oil_series),
+                        )
+                        count = storage.save_external_observations(
+                            selected_asset["id"], result["source"], result["rows"]
+                        )
+                        st.success(f"Retrieved and stored {count} EIA petroleum price observations.")
+                    except Exception as exc:
+                        st.error(f"EIA petroleum retrieval failed: {type(exc).__name__}: {exc}")
+                if st.button("Retrieve EIA electricity data", disabled=not eia_keys):
+                    try:
+                        result, key_slot = try_provider_credentials(
+                            eia_keys, lambda key: cross_data.fetch_eia_electricity(key, eia_state, eia_sector),
+                        )
+                        count = storage.save_external_observations(
+                            selected_asset["id"], result["source"], result["rows"]
+                        )
+                        st.success(f"Retrieved and stored {count} EIA observations.")
+                    except Exception as exc:
+                        st.error(f"EIA retrieval failed: {type(exc).__name__}: {exc}")
         planet_keys = secrets_manager.get_secret_values("PLANET_API_KEY")
         earthdata_tokens = secrets_manager.get_secret_values("NASA_EARTHDATA_TOKEN")
         with st.expander("Planet commercial satellite catalogue", expanded=bool(planet_keys)):
@@ -2127,14 +2131,14 @@ elif page == "Portfolio intelligence":
             {"name":"Weather & climate context","scope":"Open-Meteo · NASA POWER · OpenWeather conditions and forecast","records":source_total("weather","power","openweather"),"configured":True,"page":"Cross-source data","workspace":"Intelligence","state":"Evidence stored" if source_total("weather","power","openweather") else "Public connectors ready"},
             {"name":"Infrastructure context","scope":"OpenStreetMap industrial · transport · commercial features","records":source_total("openstreetmap"),"configured":True,"page":"Cross-source data","workspace":"Intelligence","state":"Evidence stored" if source_total("openstreetmap") else "Public connector ready"},
             {"name":"Maritime intelligence","scope":"AISstream short live vessel snapshots near targets","records":source_total("ais"),"configured":credential_count("AISSTREAM_API_KEY")>0,"page":"Cross-source data","workspace":"Intelligence","state":"Evidence stored" if source_total("ais") else ("Credential detected" if credential_count("AISSTREAM_API_KEY") else "Optional credentials not detected")},
-            {"name":"Economic & commodity context","scope":"FRED · EIA · Alpha Vantage sector-relevant benchmarks","records":source_total("fred","eia","alpha"),"configured":credential_count("FRED_API_KEY","EIA_API_KEY","ALPHAVANTAGE_API_KEY")>0,"page":"Cross-source data","workspace":"Intelligence","state":"Evidence stored" if source_total("fred","eia","alpha") else ("Credentials detected" if credential_count("FRED_API_KEY","EIA_API_KEY","ALPHAVANTAGE_API_KEY") else "Optional credentials not detected")},
+            {"name":"Economic & commodity context","scope":"FRED · Alpha Vantage sector-relevant benchmarks; EIA not connected","records":source_total("fred","alpha"),"configured":credential_count("FRED_API_KEY","ALPHAVANTAGE_API_KEY")>0,"page":"Cross-source data","workspace":"Intelligence","state":"Evidence stored" if source_total("fred","alpha") else ("Connected sources ready" if credential_count("FRED_API_KEY","ALPHAVANTAGE_API_KEY") else "No market-data credentials detected")},
             {"name":"NASA EPIC global imagery","scope":"Full-Earth-disk planetary context; not facility resolution","records":0,"configured":credential_count("NASA_API_KEY")>0,"page":"API & integrations","workspace":"Intelligence","state":"Credential detected" if credential_count("NASA_API_KEY") else "Optional credentials not detected"},
             {"name":"NASA FIRMS environmental context","scope":"Bounded VIIRS hotspot detections near monitored assets; contextual signal only","records":source_total("firms"),"configured":max(credential_count("MAP_KEY"),credential_count("NASA_FIRMS_MAP_KEY"))>0,"page":"Cross-source data","workspace":"Intelligence","state":"Evidence stored" if source_total("firms") else ("Credential detected · collection ready" if credential_count("MAP_KEY","NASA_FIRMS_MAP_KEY") else "Optional credentials not detected")},
             {"name":"OPIE Earth observation","scope":"Authentication ping only; product ingestion not yet implemented","records":0,"configured":credential_count("OPIE_API_KEY")>0,"page":"API & integrations","workspace":"Intelligence","state":"Auth check available" if credential_count("OPIE_API_KEY") else "Optional credentials not detected"},
             {"name":"Statistical anomaly screening","scope":"Robust baselines · deviations · candidate alerts","records":len(open_alerts),"configured":True,"page":"Alert centre","workspace":"Intelligence","state":"Candidate alerts stored" if open_alerts else "Screening engine available"},
             {"name":"Evidence reports & provenance","scope":"Source coverage · quality checks · anomaly interpretation · exports","records":len(all_notes)+len(external_records),"configured":True,"page":"Intelligence reports","workspace":"Intelligence","state":"Evidence dossiers available" if external_records or all_notes or all_scenes else "Report builder available"},
             {"name":"Image comparison workbench","scope":"Image alignment · pixel difference · change overlays","records":0,"configured":True,"page":"Image comparison","workspace":"Monitor","state":"Available · image pair required"},
-            {"name":"Oil market intelligence","scope":"WTI · Brent · spread · price momentum and caveats","records":source_total("fred","eia","alpha"),"configured":True,"page":"Oil market intelligence","workspace":"Intelligence","state":"Benchmark context stored" if source_total("fred","eia","alpha") else "Analytics workspace available"},
+            {"name":"Oil market intelligence","scope":"WTI · Brent · spread · price momentum; FRED and Alpha Vantage only (EIA unavailable)","records":source_total("fred","alpha"),"configured":True,"page":"Oil market intelligence","workspace":"Intelligence","state":"Benchmark context stored" if source_total("fred","alpha") else "Analytics workspace available",
         ]
         cap_cols = st.columns(3, gap="medium")
         for index, item in enumerate(capabilities):
@@ -2251,7 +2255,7 @@ elif page == "Oil market intelligence":
     st.caption(
         f"Provider readiness · Alpha Vantage: {'configured' if alpha_keys else 'missing'} · "
         f"FRED: {'configured' if fred_keys else 'missing'} · "
-        f"EIA: {'configured' if eia_keys else 'not configured'}"
+        f"EIA: {'connected' if eia_keys else 'unavailable (not connected)'}"
     )
     if not alpha_keys and not fred_keys:
         st.warning("Configure ALPHAVANTAGE_API_KEY or FRED_API_KEY in Streamlit Secrets to retrieve oil-price history.")
@@ -2685,7 +2689,7 @@ elif page == "API & integrations":
 
     st.markdown("### Integration status")
     st.write(
-        "- **Working now:** Sentinel-2/Landsat STAC discovery; Sentinel Hub automatic two-date RGB retrieval and deterministic pixel comparison when configured; Open-Meteo, OpenStreetMap, NASA CMR, Planet catalogue, FRED, EIA, Alpha Vantage and AISstream ingestion; normalized persistent observations; initial robust statistical outlier screening.\n"
+        "- **Working now:** Sentinel-2/Landsat STAC discovery; Sentinel Hub automatic two-date RGB retrieval and deterministic pixel comparison when configured; Open-Meteo, OpenStreetMap, NASA CMR, Planet catalogue, FRED, Alpha Vantage and AISstream ingestion (EIA not connected); normalized persistent observations; initial robust statistical outlier screening.\n"
         "- **Credentials remain in the central vault:** provider access depends on configured keys, account permissions, quotas and licensing.\n"
         "- **Still being built:** sector-specific computer vision, full OPIE product ingestion, cross-source event correlation, multi-worker orchestration, production hosting hardening, authentication, backups and operational monitoring."
     )
