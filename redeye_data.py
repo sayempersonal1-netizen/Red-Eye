@@ -1,0 +1,244 @@
+"""Cross-source public and credentialed data connectors for RED EYE.
+
+All returned records retain source identifiers and observation timestamps. These
+connectors provide context; they do not claim to directly measure facility output.
+"""
+from datetime import date, timedelta
+import json
+import math
+import time
+
+import requests
+
+HEADERS = {"User-Agent": "Project-Red-Eye/1.0 (research and public-data integration)"}
+TIMEOUT = 45
+
+
+def _request_json(url, params=None, headers=None, timeout=TIMEOUT):
+    response = requests.get(url, params=params, headers=headers or HEADERS, timeout=timeout)
+    response.raise_for_status()
+    payload = response.json()
+    if not isinstance(payload, dict):
+        raise ValueError("Provider returned an unexpected JSON structure.")
+    return payload
+
+
+def fetch_historical_weather(latitude, longitude, start_date=None, end_date=None):
+    """Fetch daily ERA5/ERA5-Land weather context from Open-Meteo (no key)."""
+    end_date = end_date or date.today() - timedelta(days=5)
+    start_date = start_date or end_date - timedelta(days=29)
+    if start_date > end_date:
+        raise ValueError("Weather start date must be on or before end date.")
+    payload = _request_json(
+        "https://archive-api.open-meteo.com/v1/archive",
+        params={
+            "latitude": float(latitude), "longitude": float(longitude),
+            "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
+            "daily": "temperature_2m_mean,precipitation_sum,wind_speed_10m_max,et0_fao_evapotranspiration",
+            "timezone": "UTC",
+        },
+    )
+    daily = payload.get("daily") or {}
+    dates = daily.get("time") or []
+    rows = []
+    variables = [
+        ("temperature_2m_mean", "°C"),
+        ("precipitation_sum", "mm"),
+        ("wind_speed_10m_max", "km/h"),
+        ("et0_fao_evapotranspiration", "mm"),
+    ]
+    for index, day in enumerate(dates):
+        for key, unit in variables:
+            values = daily.get(key) or []
+            value = values[index] if index < len(values) else None
+            if value is not None:
+                rows.append({
+                    "observed_at": day, "metric": key, "value": float(value),
+                    "unit": unit, "metadata": {"latitude": latitude, "longitude": longitude,
+                    "timezone": payload.get("timezone"), "model": "ERA5/ERA5-Land reanalysis"},
+                })
+    return {"source": "Open-Meteo Historical Weather", "rows": rows,
+            "metadata": {"latitude": latitude, "longitude": longitude,
+                         "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
+                         "timezone": payload.get("timezone"), "elevation": payload.get("elevation")}}
+
+
+def fetch_osm_context(latitude, longitude, radius_m=5000, timeout=60):
+    """Find mapped industrial, transport and commercial features near an asset."""
+    radius_m = int(max(100, min(float(radius_m), 25000)))
+    query = f"""
+    [out:json][timeout:40];
+    (
+      nwr(around:{radius_m},{float(latitude)},{float(longitude)})[industrial];
+      nwr(around:{radius_m},{float(latitude)},{float(longitude)})[man_made~"works|storage_tank|warehouse|silo|pier"];
+      nwr(around:{radius_m},{float(latitude)},{float(longitude)})[landuse~"industrial|commercial|port|railway"];
+      nwr(around:{radius_m},{float(latitude)},{float(longitude)})[amenity~"ferry_terminal|port|fuel"];
+      nwr(around:{radius_m},{float(latitude)},{float(longitude)})[building~"industrial|warehouse"];
+    );
+    out center tags;
+    """
+    response = requests.post(
+        "https://overpass-api.de/api/interpreter", data={"data": query},
+        headers=HEADERS, timeout=timeout,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    features = []
+    for element in payload.get("elements", []):
+        tags = element.get("tags") or {}
+        center = element.get("center") or {}
+        lat = element.get("lat", center.get("lat"))
+        lon = element.get("lon", center.get("lon"))
+        features.append({
+            "osm_type": element.get("type"), "osm_id": element.get("id"),
+            "name": tags.get("name") or tags.get("operator") or "Unnamed mapped feature",
+            "category": next((f"{key}={tags[key]}" for key in
+                              ("industrial", "man_made", "landuse", "amenity", "building")
+                              if tags.get(key)), "mapped feature"),
+            "latitude": lat, "longitude": lon, "tags": tags,
+            "source_url": f"https://www.openstreetmap.org/{element.get('type')}/{element.get('id')}",
+        })
+    return {"source": "OpenStreetMap Overpass", "features": features,
+            "metadata": {"radius_m": radius_m, "latitude": latitude, "longitude": longitude,
+                         "attribution": "© OpenStreetMap contributors"}}
+
+
+def fetch_fred_observations(api_key, series_id="DCOILWTICO", start_date=None, end_date=None):
+    """Retrieve a FRED series using its documented observations endpoint."""
+    if not api_key:
+        raise ValueError("FRED_API_KEY is not configured.")
+    params = {
+        "api_key": str(api_key).strip(), "file_type": "json",
+        "series_id": str(series_id).strip().upper(), "sort_order": "asc",
+        "limit": 10000,
+    }
+    if start_date:
+        params["observation_start"] = start_date.isoformat() if hasattr(start_date, "isoformat") else str(start_date)
+    if end_date:
+        params["observation_end"] = end_date.isoformat() if hasattr(end_date, "isoformat") else str(end_date)
+    payload = _request_json("https://api.stlouisfed.org/fred/series/observations",
+                            params=params)
+    rows = []
+    for item in payload.get("observations", []):
+        value = item.get("value")
+        if value in (None, ".", ""):
+            continue
+        try:
+            numeric = float(value)
+        except (TypeError, ValueError):
+            continue
+        rows.append({"observed_at": item.get("date", ""), "metric": params["series_id"],
+                     "value": numeric, "unit": "FRED series units",
+                     "metadata": {"realtime_start": item.get("realtime_start"),
+                                  "realtime_end": item.get("realtime_end")}})
+    return {"source": "Federal Reserve Economic Data (FRED)", "rows": rows,
+            "metadata": {"series_id": params["series_id"], "count": len(rows)}}
+
+
+def fetch_eia_electricity(api_key, state="US", sector="IND", start_period=None, end_period=None):
+    """Retrieve EIA v2 monthly electricity sales/price data.
+
+    State facets use EIA's two-letter US state codes; US requests omit the state
+    facet because the route's aggregate availability varies by dataset.
+    """
+    if not api_key:
+        raise ValueError("EIA_API_KEY is not configured.")
+    params = [
+        ("api_key", str(api_key).strip()),
+        ("frequency", "monthly"),
+        ("data[]", "sales"),
+        ("data[]", "price"),
+        ("facets[sectorid][]", str(sector).upper()),
+        ("sort[0][column]", "period"),
+        ("sort[0][direction]", "desc"),
+        ("length", "120"),
+    ]
+    if state and str(state).upper() != "US":
+        params.append(("facets[stateid][]", str(state).upper()))
+    if start_period:
+        params.append(("start", str(start_period)))
+    if end_period:
+        params.append(("end", str(end_period)))
+    payload = _request_json("https://api.eia.gov/v2/electricity/retail-sales/data/",
+                            params=params)
+    response = payload.get("response") or {}
+    rows = []
+    for item in response.get("data", []):
+        for metric in ("sales", "price"):
+            value = item.get(metric)
+            if value in (None, ""):
+                continue
+            try:
+                numeric = float(value)
+            except (TypeError, ValueError):
+                continue
+            rows.append({"observed_at": item.get("period", ""), "metric": metric,
+                         "value": numeric, "unit": item.get(f"{metric}-units", ""),
+                         "metadata": {"state": item.get("stateid", state),
+                                      "sector": item.get("sectorid", sector),
+                                      "sector_name": item.get("sectorName")}})
+    return {"source": "US Energy Information Administration", "rows": rows,
+            "metadata": {"route": "/v2/electricity/retail-sales/data/",
+                         "total": response.get("total"), "state": state, "sector": sector}}
+
+
+def fetch_aisstream_snapshot(api_key, bbox, capture_seconds=8, max_messages=300):
+    """Capture a bounded AISstream sample for a bounding box.
+
+    This is a live stream snapshot, not a complete historical vessel archive.
+    """
+    if not api_key:
+        raise ValueError("AISSTREAM_API_KEY is not configured.")
+    if len(bbox) != 4:
+        raise ValueError("bbox must be [west, south, east, north].")
+    try:
+        import websocket
+    except ImportError as exc:
+        raise RuntimeError("Install websocket-client to use AISstream.") from exc
+    west, south, east, north = [float(value) for value in bbox]
+    socket = websocket.create_connection(
+        "wss://stream.aisstream.io/v0/stream", timeout=3,
+        enable_multithread=True,
+    )
+    messages = []
+    try:
+        socket.send(json.dumps({
+            "APIKey": str(api_key).strip(),
+            "BoundingBoxes": [[[south, west], [north, east]]],
+            "FilterMessageTypes": ["PositionReport", "StandardClassBPositionReport"],
+        }))
+        deadline = time.monotonic() + max(3, min(int(capture_seconds), 30))
+        while time.monotonic() < deadline and len(messages) < max_messages:
+            try:
+                raw = socket.recv()
+            except websocket.WebSocketTimeoutException:
+                continue
+            if not raw:
+                break
+            try:
+                item = json.loads(raw)
+            except (TypeError, ValueError):
+                continue
+            if "Message" in item and isinstance(item["Message"], dict):
+                message = item["Message"]
+                report = message.get("PositionReport") or message.get("StandardClassBPositionReport") or {}
+                meta = item.get("MetaData") or {}
+                if report:
+                    messages.append({
+                        "observed_at": meta.get("time_utc") or "",
+                        "metric": "vessel_position",
+                        "value": 1.0,
+                        "unit": "position report",
+                        "metadata": {
+                            "mmsi": meta.get("MMSI"), "ship_name": meta.get("ShipName"),
+                            "latitude": report.get("Latitude"), "longitude": report.get("Longitude"),
+                            "speed_over_ground": report.get("Sog"),
+                            "course_over_ground": report.get("Cog"),
+                            "navigation_status": report.get("NavigationalStatus"),
+                        },
+                    })
+    finally:
+        socket.close()
+    return {"source": "AISstream", "rows": messages,
+            "metadata": {"capture_seconds": capture_seconds, "message_count": len(messages),
+                         "bbox": bbox, "coverage_note": "Bounded live sample; not a complete vessel history."}}
