@@ -155,6 +155,13 @@ with st.sidebar:
     st.caption(f"{len(assets)} assets · {len(scenes)} scenes · {len(observations)} evidence records")
 
 if page == "Global overview":
+    # Kick off any due asset-independent providers automatically on normal app entry.
+    # The global engine enforces provider-specific cooldowns and does not need asset IDs.
+    import redeye_global as global_engine
+    try:
+        global_engine.run_global_cycle(force=False)
+    except Exception:
+        pass
     external_records = storage.list_external_observations(limit=5000)
     alerts = storage.list_alerts(limit=1000)
     raster_products = storage.list_raster_products(limit=500)
