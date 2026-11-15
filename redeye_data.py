@@ -301,6 +301,44 @@ def search_planet_scenes(api_key, bbox, start_date, end_date, max_cloud=40, limi
 
 
 
+
+def get_planet_item_assets(api_key, item_id, item_type="PSScene"):
+    """Inspect Planet asset availability and account permissions for one scene."""
+    if not api_key:
+        raise ValueError("PLANET_API_KEY is not configured.")
+    item_id = str(item_id).strip()
+    if not item_id or "/" in item_id:
+        raise ValueError("A valid Planet item ID is required.")
+    item_type = str(item_type).strip()
+    if not item_type.isalnum():
+        raise ValueError("Invalid Planet item type.")
+    url = f"https://api.planet.com/data/v1/item-types/{item_type}/items/{item_id}/assets"
+    try:
+        response = requests.get(
+            url, auth=(str(api_key).strip(), ""),
+            headers=HEADERS, timeout=TIMEOUT,
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except requests.RequestException as exc:
+        raise RuntimeError(f"Planet asset lookup failed: {type(exc).__name__}") from None
+    if not isinstance(payload, dict):
+        raise ValueError("Planet returned an unexpected asset-list format.")
+    assets = []
+    for asset_type, details in payload.items():
+        details = details if isinstance(details, dict) else {}
+        links = details.get("_links") or {}
+        assets.append({
+            "asset_type": asset_type,
+            "status": details.get("status", "unknown"),
+            "has_activation_link": bool(links.get("activate")),
+            "download_ready": bool(details.get("location")),
+            "location": details.get("location"),
+            "permissions": details.get("permissions"),
+        })
+    return {"item_id": item_id, "item_type": item_type, "assets": assets}
+
+
 def fetch_planet_thumbnail(api_key, thumbnail_url, width=512):
     """Fetch a Planet scene preview without activating or downloading a paid asset."""
     if not api_key:
