@@ -641,3 +641,87 @@ def fetch_nasa_power_daily(latitude, longitude, start_date=None, end_date=None):
             "time_standard": "UTC",
         },
     }
+
+
+def fetch_firms_hotspots(api_key, bbox, source="VIIRS_NOAA21_NRT", day_range=1, timeout=30):
+    """Fetch bounded NASA FIRMS VIIRS hotspot detections near one monitored asset.
+
+    Hotspots are environmental context only, not proof of a facility incident.
+    """
+    import csv
+    from io import StringIO
+
+    if not api_key or not str(api_key).strip():
+        raise ValueError("NASA FIRMS MAP_KEY is not configured.")
+    allowed_sources = {
+        "VIIRS_NOAA21_NRT", "VIIRS_NOAA20_NRT", "VIIRS_SNPP_NRT",
+        "MODIS_NRT", "MODIS_SP", "VIIRS_NOAA21_SP", "VIIRS_NOAA20_SP",
+        "VIIRS_SNPP_SP",
+    }
+    if source not in allowed_sources:
+        raise ValueError("Unsupported NASA FIRMS source.")
+    if len(bbox) != 4:
+        raise ValueError("bbox must be [west, south, east, north].")
+    west, south, east, north = [float(value) for value in bbox]
+    if not (-180 <= west <= 180 and -180 <= east <= 180
+            and -90 <= south <= 90 and -90 <= north <= 90
+            and west < east and south < north):
+        raise ValueError("Invalid FIRMS bounding box.")
+    day_range = int(day_range)
+    if not 1 <= day_range <= 5:
+        raise ValueError("FIRMS day_range must be between 1 and 5.")
+    key = str(api_key).strip()
+    url = (
+        "https://firms.modaps.eosdis.nasa.gov/api/area/csv/"
+        f"{key}/{source}/{west:.5f},{south:.5f},{east:.5f},{north:.5f}/{day_range}"
+    )
+    try:
+        response = requests.get(url, headers=HEADERS, timeout=timeout)
+        response.raise_for_status()
+    except requests.RequestException as exc:
+        message = str(exc)
+        for variant in (key, quote(key, safe=""), quote_plus(key)):
+            message = message.replace(variant, "[REDACTED]")
+        raise RuntimeError(f"NASA FIRMS request failed: {type(exc).__name__}: {message}") from None
+
+    reader = csv.DictReader(StringIO(response.text))
+    if not reader.fieldnames or "latitude" not in reader.fieldnames or "longitude" not in reader.fieldnames:
+        raise ValueError("NASA FIRMS returned an unexpected CSV response.")
+    rows = []
+    for item in reader:
+        try:
+            latitude = float(item["latitude"])
+            longitude = float(item["longitude"])
+        except (TypeError, ValueError, KeyError):
+            continue
+        if not (math.isfinite(latitude) and math.isfinite(longitude)
+                and -90 <= latitude <= 90 and -180 <= longitude <= 180):
+            continue
+        acq_date = str(item.get("acq_date") or "").strip()
+        acq_time = str(item.get("acq_time") or "").strip().zfill(4)
+        observed_at = f"{acq_date}T{acq_time[:2]}:{acq_time[2:4]}:00Z" if acq_date and len(acq_time) == 4 else acq_date
+        try:
+            frp = float(item.get("frp")) if item.get("frp") not in (None, "") else None
+        except (TypeError, ValueError):
+            frp = None
+        rows.append({
+            "observed_at": observed_at,
+            "metric": "thermal_hotspot_detection",
+            "value": 1.0,
+            "unit": "satellite hotspot detection",
+            "metadata": {
+                "latitude": latitude, "longitude": longitude,
+                "confidence": item.get("confidence"), "frp_mw": frp,
+                "brightness_ti4": item.get("bright_ti4"), "brightness_ti5": item.get("bright_ti5"),
+                "scan_km": item.get("scan"), "track_km": item.get("track"),
+                "satellite": item.get("satellite"), "instrument": item.get("instrument"),
+                "daynight": item.get("daynight"), "source_product": source,
+                "interpretation": "Environmental hotspot context only; not verified facility activity.",
+            },
+        })
+    return {
+        "source": f"NASA FIRMS {source}", "rows": rows,
+        "metadata": {"source_product": source, "bbox": [west, south, east, north],
+                     "day_range": day_range, "count": len(rows),
+                     "data_type": "satellite thermal hotspot detections"},
+    }
