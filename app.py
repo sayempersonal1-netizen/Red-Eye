@@ -122,7 +122,7 @@ with st.sidebar:
     else:
         section = st.selectbox(
             "Intelligence tools",
-            ["Evidence & observations", "Cross-source data", "Intelligence reports", "API & integrations"],
+            ["Evidence & observations", "Cross-source data", "Intelligence reports", "Alert centre", "API & integrations"],
             label_visibility="collapsed",
         )
         page = section
@@ -858,6 +858,36 @@ elif page == "Cross-source data":
         else:
             st.info("No cross-source observations saved for this asset yet.")
 
+elif page == "Alert centre":
+    st.subheader("RED EYE · Alert centre")
+    st.write("Review candidate statistical deviations recorded from asset intelligence reports. Alerts are deduplicated and remain linked to their source series and baseline.")
+    alert_filter = st.selectbox("Alert status", ["OPEN", "REVIEWED", "DISMISSED", "ALL"])
+    alert_rows = storage.list_alerts(status=None if alert_filter == "ALL" else alert_filter, limit=1000)
+    if alert_rows:
+        alert_frame = pd.DataFrame([{
+            "Asset": row["asset_name"], "Severity": row["severity"],
+            "Source": row["source"], "Metric": row["metric"],
+            "Detected at": row["detected_at"], "Current": row["current_value"],
+            "Baseline": row["baseline_value"], "Robust z": row["robust_z_score"],
+            "Status": row["status"], "Alert ID": row["id"],
+        } for row in alert_rows])
+        st.dataframe(alert_frame, use_container_width=True, hide_index=True)
+        selected_alert = st.selectbox(
+            "Select an alert to update",
+            [row["id"] for row in alert_rows],
+            format_func=lambda alert_id: next(
+                f"{row['asset_name']} · {row['metric']} · {row['detected_at']}"
+                for row in alert_rows if row["id"] == alert_id
+            ),
+        )
+        status_choice = st.selectbox("New alert status", ["REVIEWED", "DISMISSED", "OPEN"])
+        if st.button("Update alert status"):
+            if storage.update_alert_status(selected_alert, status_choice):
+                st.success("Alert status updated.")
+                st.rerun()
+    else:
+        st.info("No alerts match this filter. Generate an intelligence report after enough observations have accumulated.")
+
 elif page == "Intelligence reports":
     import redeye_intelligence as intelligence
 
@@ -876,6 +906,11 @@ elif page == "Intelligence reports":
         report = intelligence.build_asset_report(
             report_asset, report_external, report_scenes, report_observations,
         )
+        newly_saved_alerts = storage.save_anomaly_alerts(
+            report_asset["id"], report["anomalies"],
+        )
+        if newly_saved_alerts:
+            st.info(f"Recorded {newly_saved_alerts} new candidate alert(s). Review them in Alert centre.")
         st.caption(f"Generated {report['generated_at']} · UTC")
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("External measurements", report["counts"]["external_measurements"])
