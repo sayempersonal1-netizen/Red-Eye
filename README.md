@@ -1,20 +1,33 @@
-# RED EYE 🛰️
+# RED EYE 🌐
+## Global Commercial, Industrial & Economic Intelligence
 
-A lightweight satellite-observation prototype focused initially on Bangladesh. The first milestone combines NASA FIRMS thermal-anomaly detections with NASA GIBS satellite imagery in an interactive map.
+RED EYE is being developed as a global intelligence platform for observing businesses, industrial facilities, infrastructure, commodities and logistics networks. It combines satellite and other permitted public data with geospatial analytics and AI to identify meaningful changes, compare activity over time, and produce evidence-backed intelligence.
 
-## Current MVP
+**This is not a fire-detection product.** Thermal/fire-related datasets are not part of the current product focus.
 
-- Query NASA FIRMS Area API for recent Suomi-NPP, NOAA-20, and NOAA-21 VIIRS detections over Bangladesh; select one or compare multiple feeds in the same time window.
-- Filter detections by confidence and inspect acquisition time, coordinates, satellite/instrument, brightness temperatures (T4/T5), fire radiative power (FRP), day/night flag, scan, and track metadata when supplied.
-- Compare observation totals, mean FRP, and high-confidence counts by satellite feed. Cross-feed totals are sensor observations, not unique incident counts.
-- Refresh the NASA FIRMS response on demand; responses are otherwise cached for up to five minutes.
-- Display a NASA GIBS true-colour imagery layer over a base map, with a confidence-colour legend.
-- Review mean/peak FRP, FRP signal bands, daily detection counts, and approximate nearby-detection grid clusters.
-- See the latest observation timestamp across the selected feeds.
-- Export filtered detections as CSV.
-- Keep API keys out of source control.
+## Current foundation
 
-> FIRMS detections are thermal anomalies, not confirmed fires. They can include industrial heat and other sources, and cloud or satellite conditions can affect observations.
+The current Streamlit application is a platform scaffold, not a finished global intelligence system. It provides:
+
+- A global map with optional NASA GIBS imagery as visual context.
+- A sector-based asset registry for facilities and locations.
+- A map of registered assets.
+- A structured observation log that records evidence source, date, finding, confidence and source reference.
+- CSV export for asset and observation records.
+- A roadmap that distinguishes implemented foundations from planned integrations.
+
+The current registry and observation log live in Streamlit session memory. Export the CSV files to preserve entries. Persistent database storage is planned.
+
+## Intelligence sectors
+
+1. Oil and energy: refineries, storage terminals, fuel depots, LNG, power and pipeline infrastructure.
+2. Commercial and retail: stores, malls, distribution centers, warehouses and fulfillment facilities.
+3. Maritime and shipping: ports, container terminals, shipyards, vessels and chokepoints.
+4. Mining and raw materials: mines, processing plants, excavation and stockpiles.
+5. Agriculture and food: crops, plantations, irrigation, grain storage and processing.
+6. Manufacturing and industry: factories, steel, cement, chemical and semiconductor facilities.
+7. Transportation and logistics: airports, rail yards, truck terminals and distribution hubs.
+8. Infrastructure and environment: dams, reservoirs, construction, land-use change and environmental conditions.
 
 ## Run locally
 
@@ -28,34 +41,33 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Open the local Streamlit URL and enter your NASA FIRMS `MAP_KEY` in the sidebar. Alternatively, set `FIRMS_MAP_KEY` in your environment before launching the app. The key is never written to the repository.
+No NASA FIRMS key or other API key is required for this foundation build. NASA GIBS imagery is accessed through its public tile service; layer and date availability can vary.
 
-## Deploy on Streamlit Community Cloud
+## Deployment
 
-1. Sign in at https://share.streamlit.io/ with GitHub.
-2. Connect the GitHub account and grant Streamlit access to this private repository.
-3. Create an app using repository `sayempersonal1-netizen/Red-Eye`, branch `main`, and file path `app.py`.
-4. In Advanced settings, add this under Secrets (replace the placeholder with your own key):
+Deploy the repository on Streamlit Community Cloud using `app.py` as the entry point. No secrets are required for the current scaffold.
 
-   ```toml
-   FIRMS_MAP_KEY = "your_real_map_key"
-   ```
+## Planned architecture
 
-5. Deploy. Keep the key in Streamlit Secrets; do not put it in GitHub files or chat.
+- **Asset registry:** canonical facilities, geometries, sector taxonomy, identifiers and monitoring objectives.
+- **Data discovery and ingestion:** discover imagery and permitted public datasets by asset, geography and time.
+- **Evidence store:** preserve raw source references, acquisition timestamps, spatial resolution, processing metadata and provenance.
+- **Geospatial processing:** imagery preparation, cloud/quality screening, alignment, segmentation and feature extraction.
+- **AI analysis:** asset-specific object detection, change detection, activity estimation and anomaly scoring.
+- **Cross-source fusion:** combine satellite observations with sources such as AIS, public company disclosures, government statistics, trade, weather and environmental data where licensing and access permit.
+- **Intelligence layer:** historical baselines, trend comparisons, confidence/uncertainty, human review and explainable assessments.
+- **Delivery:** global maps, facility profiles, sector dashboards, reports, APIs and configurable alerts.
 
-Streamlit's deployment instructions: https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app
+## Development roadmap
 
-## API notes
+1. Build a persistent asset and area-of-interest registry.
+2. Implement a satellite imagery discovery and ingestion pipeline (starting with Sentinel-2 and Landsat).
+3. Create repeatable historical imagery baselines for selected facilities.
+4. Add geospatial change detection and sector-specific analysis.
+5. Add public-data integrations such as AIS and company/facility datasets.
+6. Build explainable anomaly scoring, cross-location comparisons and reporting.
+7. Add scheduling, alerting, auditability, access control and production infrastructure.
 
-- NASA FIRMS Area API: https://firms.modaps.eosdis.nasa.gov/api/
-- NASA GIBS: https://www.earthdata.nasa.gov/data/tools/global-imagery-browse-services-gibs
-- NASA Developer APIs: https://api.nasa.gov/
+## Important analytical limitations
 
-The NASA Developer API key and OPIE key are reserved for later integrations; this first milestone does not assume an endpoint or expose either key.
-
-## Next milestones
-
-1. Validate multi-feed FIRMS retrieval and GIBS layer rendering against current NASA service documentation.
-2. Add historical date comparison and additional GIBS layers.
-3. Add user-selectable areas of interest and alert thresholds.
-4. Integrate additional data sources only after confirming their exact API endpoints and terms.
+Satellite images are intermittent observations, not continuous video. Clouds, revisit intervals, sensor resolution, viewing geometry and licensing affect what can be assessed. Imagery alone cannot establish sales, revenue, production volumes or a company's internal operational status. RED EYE must label direct observations separately from estimates and inferences, retain source provenance, and expose confidence and uncertainty.
