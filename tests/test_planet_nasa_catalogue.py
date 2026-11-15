@@ -7,6 +7,25 @@ import redeye_data
 
 class PlanetAndNasaCatalogueTests(unittest.TestCase):
     @patch("redeye_data.requests.get")
+    def test_planet_asset_lookup_reports_download_readiness(self, get):
+        response = Mock()
+        response.json.return_value = {
+            "ortho_analytic_4b": {
+                "status": "active", "location": "https://download.example.test/scene.tif",
+                "_links": {"activate": "https://api.planet.com/activate"},
+            },
+            "ortho_visual": {"status": "inactive", "_links": {}},
+        }
+        response.raise_for_status.return_value = None
+        get.return_value = response
+        result = redeye_data.get_planet_item_assets("secret", "scene-123")
+        self.assertEqual(len(result["assets"]), 2)
+        analytic = next(x for x in result["assets"] if x["asset_type"] == "ortho_analytic_4b")
+        self.assertTrue(analytic["download_ready"])
+        self.assertTrue(analytic["has_activation_link"])
+        self.assertEqual(get.call_args.kwargs["auth"], ("secret", ""))
+
+    @patch("redeye_data.requests.get")
     def test_planet_thumbnail_fetches_authenticated_image(self, get):
         response = Mock()
         response.content = b"fake-png-bytes"
