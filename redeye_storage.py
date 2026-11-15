@@ -1,4 +1,4 @@
-"""Small SQLite persistence layer for RED EYE's asset and evidence registry."""
+"""SQLite/PostgreSQL persistence for RED EYE assets, evidence and raster products."""
 import json
 import os
 import sqlite3
@@ -229,7 +229,7 @@ def init_db():
 
 def list_assets():
     with connect() as db:
-        return [dict(row) for row in db.execute("SELECT * FROM assets ORDER BY name COLLATE NOCASE")]
+        return [dict(row) for row in db.execute("""SELECT id,name,sector,asset_type,location,latitude,longitude,monitoring_objective,created_at FROM assets ORDER BY name COLLATE NOCASE""")]
 
 
 def add_asset(data):
