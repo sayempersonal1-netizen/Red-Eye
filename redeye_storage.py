@@ -66,6 +66,20 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_observations_asset_date ON observations(asset_id, observed_at);
         CREATE INDEX IF NOT EXISTS idx_scenes_asset_date ON scenes(asset_id, acquired_at);
+        CREATE TABLE IF NOT EXISTS external_observations (
+            id TEXT PRIMARY KEY,
+            asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+            source TEXT NOT NULL,
+            observed_at TEXT NOT NULL,
+            metric TEXT NOT NULL,
+            value REAL NOT NULL,
+            unit TEXT NOT NULL DEFAULT '',
+            metadata_json TEXT NOT NULL DEFAULT '{}',
+            ingested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(asset_id, source, observed_at, metric, metadata_json)
+        );
+        CREATE INDEX IF NOT EXISTS idx_external_asset_source_date
+            ON external_observations(asset_id, source, observed_at);
         """)
 
 
