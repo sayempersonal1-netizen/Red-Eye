@@ -567,7 +567,7 @@ elif page == "Cross-source data":
         fred_keys = secrets_manager.get_secret_values("FRED_API_KEY")
         eia_keys = secrets_manager.get_secret_values("EIA_API_KEY")
         ais_keys = secrets_manager.get_secret_values("AISSTREAM_API_KEY")
-        st.caption(f"Detected credentials — FRED: {len(fred_keys)} · EIA: {len(eia_keys)} · AISstream: {len(ais_keys)}. Keys remain in the central vault.")
+        st.caption(f"Detected credentials — FRED: {len(fred_keys)} · EIA: {len(eia_keys)} · AISstream: {len(ais_keys)} · Planet: {len(secrets_manager.get_secret_values('PLANET_API_KEY'))} · NASA Earthdata: {len(secrets_manager.get_secret_values('NASA_EARTHDATA_TOKEN'))}. Keys remain in the central vault.")
         with st.expander("Federal Reserve economic series (FRED)", expanded=bool(fred_keys)):
             fred_series = st.text_input("FRED series ID", value="DCOILWTICO", help="Default: daily Cushing, Oklahoma WTI spot price; FRED series are context, not local facility measurements.")
             if st.button("Retrieve FRED series", disabled=not fred_keys):
@@ -595,6 +595,96 @@ elif page == "Cross-source data":
                     st.success(f"Retrieved and stored {count} EIA observations.")
                 except Exception as exc:
                     st.error(f"EIA retrieval failed: {type(exc).__name__}: {exc}")
+        planet_keys = secrets_manager.get_secret_values("PLANET_API_KEY")
+        earthdata_tokens = secrets_manager.get_secret_values("NASA_EARTHDATA_TOKEN")
+        with st.expander("Planet commercial satellite catalogue", expanded=bool(planet_keys)):
+            st.caption("Searches PlanetScope scene metadata for the selected asset. Imagery access, downloads and ordering depend on your Planet subscription and permissions.")
+            planet_days = st.selectbox("Planet search history (days)", [7, 30, 90, 180], index=1)
+            planet_cloud = st.slider("Planet maximum cloud cover (%)", 0, 100, 40)
+            if st.button("Search Planet imagery catalogue", disabled=not planet_keys):
+                try:
+                    from datetime import date as _date, timedelta as _timedelta
+                    bbox = imagery.point_buffer_bbox(
+                        selected_asset["latitude"], selected_asset["longitude"], radius_km
+                    )
+                    start = _date.today() - _timedelta(days=planet_days)
+                    end = _date.today()
+                    with st.spinner("Searching Planet PSScene catalogue…"):
+                        result = cross_data.search_planet_scenes(
+                            planet_keys[0], bbox, start, end, planet_cloud,
+                        )
+                    planet_rows = []
+                    for item in result["items"]:
+                        props = item.get("properties") or {}
+                        acquired = props.get("acquired") or props.get("published")
+                        if acquired:
+                            planet_rows.append({
+                                "observed_at": acquired, "metric": "planet_scene",
+                                "value": 1.0, "unit": "scene",
+                                "metadata": {
+                                    "scene_id": item.get("id"),
+                                    "cloud_cover": props.get("cloud_cover"),
+                                    "gsd": props.get("gsd"),
+                                    "satellite_id": props.get("satellite_id"),
+                                    "quality_category": props.get("quality_category"),
+                                    "thumbnail": (item.get("_links") or {}).get("thumbnail"),
+                                    "assets_link": (item.get("_links") or {}).get("assets"),
+                                    "geometry": item.get("geometry"),
+                                },
+                            })
+                    saved = storage.save_external_observations(
+                        selected_asset["id"], result["source"], planet_rows
+                    )
+                    st.success(f"Found {len(result['items'])} Planet scenes; saved {saved} scene records.")
+                    if result["items"]:
+                        st.dataframe(pd.DataFrame([{
+                            "Scene ID": item.get("id"),
+                            "Acquired": (item.get("properties") or {}).get("acquired"),
+                            "Cloud (%)": round(float((item.get("properties") or {}).get("cloud_cover", 0)) * 100, 1)
+                                if (item.get("properties") or {}).get("cloud_cover") is not None else None,
+                            "GSD (m)": (item.get("properties") or {}).get("gsd"),
+                            "Thumbnail": (item.get("_links") or {}).get("thumbnail"),
+                        } for item in result["items"]]), use_container_width=True, hide_index=True)
+                except Exception as exc:
+                    st.error(f"Planet catalogue search failed: {type(exc).__name__}: {exc}")
+        with st.expander("NASA Earthdata / CMR satellite granules", expanded=bool(earthdata_tokens)):
+            st.caption("Searches NASA's Common Metadata Repository for HLS Landsat or Sentinel-derived granules. This retrieves catalogue metadata; download access remains subject to NASA Earthdata permissions.")
+            cmr_collection = st.selectbox("NASA HLS collection", ["HLSL30", "HLSS30"])
+            cmr_days = st.selectbox("NASA CMR search history (days)", [7, 30, 90, 180], index=1)
+            if st.button("Search NASA Earthdata granules", disabled=not earthdata_tokens):
+                try:
+                    from datetime import date as _date, timedelta as _timedelta
+                    bbox = imagery.point_buffer_bbox(
+                        selected_asset["latitude"], selected_asset["longitude"], radius_km
+                    )
+                    end = _date.today()
+                    start = end - _timedelta(days=cmr_days)
+                    with st.spinner("Searching NASA CMR…"):
+                        result = cross_data.search_nasa_cmr_granules(
+                            earthdata_tokens[0], bbox, start, end, cmr_collection,
+                        )
+                    cmr_rows = [{
+                        "observed_at": item.get("time_start") or start.isoformat(),
+                        "metric": "nasa_hls_granule", "value": 1.0, "unit": "granule",
+                        "metadata": {
+                            "granule_id": item.get("producer_granule_id"),
+                            "collection": cmr_collection,
+                            "cloud_cover": item.get("cloud_cover"),
+                            "links": item.get("links"),
+                        },
+                    } for item in result["items"]]
+                    saved = storage.save_external_observations(
+                        selected_asset["id"], result["source"], cmr_rows
+                    )
+                    st.success(f"Found {len(result['items'])} NASA granules; saved {saved} metadata records.")
+                    if result["items"]:
+                        st.dataframe(pd.DataFrame([{
+                            "Granule": item.get("producer_granule_id"),
+                            "Start": item.get("time_start"),
+                            "Cloud cover": item.get("cloud_cover"),
+                        } for item in result["items"]]), use_container_width=True, hide_index=True)
+                except Exception as exc:
+                    st.error(f"NASA CMR search failed: {type(exc).__name__}: {exc}")
         with st.expander("AISstream live vessel snapshot", expanded=bool(ais_keys)):
             st.caption("Captures a short live AIS sample around the asset. Requires an AISstream key and is not a historical or complete vessel archive.")
             capture_seconds = st.slider("Capture duration (seconds)", 3, 30, 8)
