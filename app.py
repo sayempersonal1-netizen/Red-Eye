@@ -171,33 +171,151 @@ if page == "Global overview":
     metrics[4].metric("Raster analyses", f"{len(raster_products):,}")
 
     st.divider()
-    left, right = st.columns([1.65, 1], gap="large")
-    with left:
-        st.subheader("Global asset deployment")
-        if assets:
-            sectors_filter = st.multiselect("Filter map by sector", sorted({str(x.get("sector", "Unclassified")) for x in assets}), default=[], key="overview_sector_filter")
-            mapped = [x for x in assets if not sectors_filter or x.get("sector") in sectors_filter]
-            st.caption(f"Showing {len(mapped)} of {len(assets)} registered locations")
-            st_folium(render_asset_map(mapped), use_container_width=True, height=500, returned_objects=[])
+    st.subheader("Global intelligence collection")
+    st.caption("Run the configured connectors against registered assets. Successful provider records are saved with timestamps and source metadata; each provider is isolated so one failure does not stop the rest.")
+    if assets:
+        asset_labels = [asset_label(item) for item in assets]
+        selected_collection_labels = st.multiselect(
+            "Assets for this collection run", asset_labels, default=asset_labels,
+            key="global_collection_assets",
+        )
+        lookback = st.select_slider("Historical collection window", options=[7, 14, 30, 60, 90], value=30, key="global_collection_lookback")
+        run_col, info_col = st.columns([1, 2])
+        with run_col:
+            run_global_collection = st.button(
+                "Run intelligence sweep", type="primary",
+                disabled=not selected_collection_labels, use_container_width=True,
+            )
+        with info_col:
+            st.caption(f"{len(selected_collection_labels)} asset(s) selected · public and configured sources · {lookback}-day lookback")
+        if run_global_collection:
+            import redeye_pipeline
+            selected_assets = [item for item in assets if asset_label(item) in selected_collection_labels]
+            run_results = []
+            progress = st.progress(0, text="Starting collection…")
+            status_area = st.empty()
+            for index, target_asset in enumerate(selected_assets, start=1):
+                status_area.write(f"Collecting {target_asset['name']} ({index}/{len(selected_assets)})…")
+                try:
+                    result = redeye_pipeline.collect_asset(
+                        target_asset, storage, secrets_manager,
+                        lookback_days=int(lookback), radius_km=5,
+                    )
+                    run_results.append({
+                        "Asset": target_asset["name"],
+                        "Successful providers": result["successful"],
+                        "Unavailable providers": result["unavailable"],
+                        "Not configured / not applicable": result["skipped"],
+                        "Provider results": result["results"],
+                    })
+                except Exception as exc:
+                    run_results.append({
+                        "Asset": target_asset["name"], "Successful providers": 0,
+                        "Unavailable providers": 1, "Not configured / not applicable": 0,
+                        "Provider results": [{"provider": "Pipeline", "status": "unavailable", "details": f"{type(exc).__name__}: {exc}"}],
+                    })
+                progress.progress(index / len(selected_assets), text=f"Completed {index} of {len(selected_assets)} assets")
+            st.session_state["global_collection_results"] = run_results
+            st.session_state["global_collection_asset_ids"] = [item["id"] for item in selected_assets]
+            status_area.success("Collection sweep finished. Refreshing the intelligence feed…")
+            st.rerun()
+        previous_runs = st.session_state.get("global_collection_results")
+        if previous_runs:
+            with st.expander("Latest collection run · provider-by-provider results", expanded=True):
+                summary_rows = [{
+                    "Asset": row["Asset"],
+                    "Successful": row["Successful providers"],
+                    "Unavailable": row["Unavailable providers"],
+                    "Skipped": row["Not configured / not applicable"],
+                } for row in previous_runs]
+                st.dataframe(pd.DataFrame(summary_rows), use_container_width=True, hide_index=True)
+                for row in previous_runs:
+                    with st.expander(row["Asset"]):
+                        st.dataframe(pd.DataFrame(row["Provider results"]), use_container_width=True, hide_index=True)
+    else:
+        st.info("Register at least one asset to run a collection sweep.")
+
+    st.divider()
+    feed_col, health_col = st.columns([1.7, 1], gap="large")
+    with feed_col:
+        st.subheader("Latest intelligence feed")
+        if external_records:
+            feed_rows = []
+            for item in sorted(external_records, key=lambda x: str(x.get("observed_at") or ""), reverse=True)[:100]:
+                feed_rows.append({
+                    "Observed (UTC)": item.get("observed_at"),
+                    "Asset": item.get("asset_name") or item.get("asset_id"),
+                    "Provider": item.get("source"),
+                    "Signal": item.get("metric"),
+                    "Value": item.get("value"),
+                    "Unit": item.get("unit"),
+                })
+            feed_df = pd.DataFrame(feed_rows)
+            provider_values = sorted(feed_df["Provider"].dropna().unique().tolist())
+            selected_providers = st.multiselect("Filter intelligence providers", provider_values, default=provider_values, key="overview_feed_providers")
+            visible_feed = feed_df[feed_df["Provider"].isin(selected_providers)]
+            st.dataframe(visible_feed, use_container_width=True, hide_index=True, height=390)
+            st.download_button("Export intelligence feed CSV", visible_feed.to_csv(index=False).encode("utf-8"), "red-eye-intelligence-feed.csv", "text/csv")
         else:
-            st.info("No assets registered. Add a site under Monitor → Asset registry.")
-    with right:
+            st.info("No provider observations have been collected yet. Select assets above and run the intelligence sweep to retrieve weather, infrastructure, economic, commodity, maritime and satellite-catalogue context.")
+    with health_col:
         st.subheader("Collection and evidence health")
         health = [
             {"Data stream": "Satellite catalogue", "Latest record": latest_scene or "No scenes", "Records": len(scenes)},
             {"Data stream": "Cross-source measurements", "Latest record": latest_external or "No measurements", "Records": len(external_records)},
             {"Data stream": "Raster analysis", "Latest record": latest_raster or "No analyses", "Records": len(raster_products)},
-            {"Data stream": "Manual evidence", "Latest record": max((str(x.get("observed_at") or "") for x in observations), default="No evidence"), "Records": len(observations)},
+            {"Data stream": "Analyst evidence", "Latest record": max((str(x.get("observed_at") or "") for x in observations), default="No evidence"), "Records": len(observations)},
         ]
-        st.dataframe(pd.DataFrame(health), use_container_width=True, hide_index=True, height=205)
-        if not scenes:
-            st.warning("Satellite archive is empty. Search scenes or run the scheduled raster worker.")
-        if not external_records:
-            st.warning("No cross-source measurements stored. Collect data for priority assets.")
+        st.dataframe(pd.DataFrame(health), use_container_width=True, hide_index=True, height=230)
+        source_health = []
+        if external_records:
+            source_frame = pd.DataFrame(external_records)
+            for source, group in source_frame.groupby("source", dropna=False):
+                source_health.append({
+                    "Provider": source or "Unknown",
+                    "Records": len(group),
+                    "Latest observation": max((str(value or "") for value in group["observed_at"]), default=""),
+                })
+        if source_health:
+            st.markdown("**Provider coverage**")
+            st.dataframe(pd.DataFrame(source_health).sort_values("Records", ascending=False), use_container_width=True, hide_index=True, height=250)
         if open_alerts:
             st.error(f"{len(open_alerts)} candidate alert(s) need analyst review.")
-        elif assets and evidence_total == 0:
-            st.info("Assets are registered, but no evidence has been collected.")
+        if assets and not external_records:
+            st.warning("Assets exist, but no cross-source provider observations have been stored yet.")
+
+    if external_records:
+        st.divider()
+        st.subheader("Signal explorer")
+        numeric_records = []
+        for item in external_records:
+            try:
+                numeric_records.append({
+                    "Observed": pd.to_datetime(item.get("observed_at"), errors="coerce", utc=True),
+                    "Provider": item.get("source"), "Signal": item.get("metric"),
+                    "Value": float(item.get("value")), "Unit": item.get("unit"),
+                    "Asset": item.get("asset_name") or item.get("asset_id"),
+                })
+            except (TypeError, ValueError):
+                continue
+        if numeric_records:
+            signal_df = pd.DataFrame(numeric_records).dropna(subset=["Observed", "Value"])
+            signal_options = sorted(signal_df["Signal"].dropna().unique().tolist())
+            selected_signal = st.selectbox("Numeric signal", signal_options, key="overview_signal_metric")
+            series = signal_df[signal_df["Signal"] == selected_signal].sort_values("Observed")
+            st.line_chart(series.set_index("Observed")["Value"], use_container_width=True)
+            st.dataframe(series.tail(30).sort_values("Observed", ascending=False), use_container_width=True, hide_index=True)
+        else:
+            st.caption("No numeric observations are available for charting yet.")
+
+    with st.expander("Global asset deployment map", expanded=False):
+        if assets:
+            sectors_filter = st.multiselect("Filter map by sector", sorted({str(x.get("sector", "Unclassified")) for x in assets}), default=[], key="overview_sector_filter")
+            mapped = [x for x in assets if not sectors_filter or x.get("sector") in sectors_filter]
+            st.caption(f"Showing {len(mapped)} of {len(assets)} registered locations")
+            st_folium(render_asset_map(mapped), use_container_width=True, height=420, returned_objects=[])
+        else:
+            st.info("No assets registered. Add a site under Monitor → Asset registry.")
 
     st.divider()
     st.subheader("Analyst work queue")
