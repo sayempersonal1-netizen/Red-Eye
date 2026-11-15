@@ -221,6 +221,14 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_raster_products_asset_date
             ON raster_products(asset_id, observed_at);
+        CREATE TABLE IF NOT EXISTS worker_status (
+            id TEXT PRIMARY KEY,
+            status TEXT NOT NULL,
+            heartbeat_at TEXT NOT NULL,
+            last_collection_at TEXT NOT NULL DEFAULT '',
+            last_raster_at TEXT NOT NULL DEFAULT '',
+            detail TEXT NOT NULL DEFAULT ''
+        );
         """)
         if _database_url():
             db.execute("CREATE EXTENSION IF NOT EXISTS postgis")
@@ -236,6 +244,30 @@ def init_db():
             db.execute("DROP TRIGGER IF EXISTS trg_redeye_sync_asset_geom ON assets")
             db.execute("""CREATE TRIGGER trg_redeye_sync_asset_geom BEFORE INSERT OR UPDATE OF latitude,longitude
                           ON assets FOR EACH ROW EXECUTE FUNCTION redeye_sync_asset_geom()""")
+
+
+def update_worker_status(status="running", last_collection_at=None, last_raster_at=None, detail=""):
+    """Persist a lightweight heartbeat so the UI can distinguish a live worker from code that is merely present."""
+    from datetime import datetime, timezone
+    heartbeat = datetime.now(timezone.utc).isoformat()
+    with connect() as db:
+        db.execute(
+            """INSERT INTO worker_status (id,status,heartbeat_at,last_collection_at,last_raster_at,detail)
+               VALUES ('main',?,?,?,?,?)
+               ON CONFLICT(id) DO UPDATE SET
+                 status=excluded.status,
+                 heartbeat_at=excluded.heartbeat_at,
+                 last_collection_at=CASE WHEN excluded.last_collection_at='' THEN worker_status.last_collection_at ELSE excluded.last_collection_at END,
+                 last_raster_at=CASE WHEN excluded.last_raster_at='' THEN worker_status.last_raster_at ELSE excluded.last_raster_at END,
+                 detail=excluded.detail""",
+            (str(status), heartbeat, str(last_collection_at or ""), str(last_raster_at or ""), str(detail or "")),
+        )
+
+
+def get_worker_status():
+    with connect() as db:
+        row = db.execute("SELECT * FROM worker_status WHERE id='main'").fetchone()
+        return dict(row) if row else None
 
 
 def list_assets():
