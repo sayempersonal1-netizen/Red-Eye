@@ -40,7 +40,8 @@ class WorkerTests(unittest.TestCase):
         list_assets.return_value = [asset]
         search.return_value = {"items": items}
         collect.return_value = {"asset": "Test site", "raster_product_id": "product-1"}
-        result = redeye_worker.run_raster_cycle()
+        with patch("redeye_storage.update_worker_status"):
+            result = redeye_worker.run_raster_cycle()
         self.assertEqual(result["provider"], "Earth Search public STAC")
         self.assertEqual(result["assets_processed"], 1)
         self.assertEqual(result["results"][0]["raster_product_id"], "product-1")
@@ -84,7 +85,8 @@ class WorkerTests(unittest.TestCase):
         list_assets.return_value = [asset]
         search.side_effect = [{"items": []}, {"items": items}]
         collect.return_value = {"asset": "Fallback site", "raster_product_id": "landsat-product"}
-        result = redeye_worker.run_raster_cycle()
+        with patch("redeye_storage.update_worker_status"):
+            result = redeye_worker.run_raster_cycle()
         self.assertEqual(search.call_count, 2)
         self.assertEqual(search.call_args_list[0].kwargs["collection"], "sentinel-2-l2a")
         self.assertEqual(search.call_args_list[1].kwargs["collection"], "landsat-c2-l2")
