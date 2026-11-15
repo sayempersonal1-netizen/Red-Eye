@@ -12,6 +12,7 @@ import streamlit as st
 # The legacy NASA FIRMS MAP_KEY name is retained for the user's existing setup.
 PROVIDERS = {
     "Earth observation & satellite": {
+        "OPIE_API_KEY": "OPIE Earth observation API key",
         "NASA_EARTHDATA_TOKEN": "NASA Earthdata token",
         "NASA_API_KEY": "NASA API key",
         "MAP_KEY": "NASA FIRMS MAP_KEY (existing credential; fire monitoring remains out of scope)",
