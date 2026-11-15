@@ -108,10 +108,19 @@ def build_map(data: pd.DataFrame) -> folium.Map:
                 frp = item.get("frp", "n/a")
                 acq_date = item.get("acq_date", "")
                 acq_time = item.get("acq_time", "")
+                feed_label = item.get("feed_label", item.get("satellite", "VIIRS feed"))
+                bt4 = item.get("bright_ti4", "n/a")
+                bt5 = item.get("bright_ti5", "n/a")
+                daynight = item.get("daynight", "n/a")
+                scan = item.get("scan", "n/a")
+                track = item.get("track", "n/a")
                 color = "#d62728" if confidence == "high" else "#ff8c00" if confidence == "nominal" else "#f2c94c"
                 popup = (
-                    f"<b>Thermal anomaly</b><br>Confidence: {confidence}"
-                    f"<br>FRP: {frp} MW<br>Acquired: {acq_date} {acq_time} UTC"
+                    f"<b>Thermal anomaly observation</b><br>Feed: {feed_label}"
+                    f"<br>Confidence: {confidence}<br>FRP: {frp} MW"
+                    f"<br>Brightness T4/T5: {bt4} / {bt5} K"
+                    f"<br>Day/night: {daynight}<br>Scan / track: {scan} / {track}"
+                    f"<br>Acquired: {acq_date} {acq_time} UTC"
                     f"<br>Coordinates: {lat:.4f}, {lon:.4f}"
                 )
                 folium.CircleMarker(
