@@ -48,6 +48,8 @@ def collect_stac_pair(asset, previous_item, current_item, bbox, storage,
     current = raster.fetch_stac_scene(current_item, bbox, width, height)
     if previous["bands"]["red"].shape != current["bands"]["red"].shape:
         raise ValueError("Selected STAC scenes did not resolve to a common grid.")
+    if previous["crs"] != current["crs"] or previous["transform"] != current["transform"]:
+        raise ValueError("Selected STAC scenes are not registered to the same geospatial grid.")
     comparison = raster.compare_multispectral(previous, current, threshold=threshold)
     store = object_store or ObjectStore()
     prefix = f"assets/{asset['id']}/earth-search"
