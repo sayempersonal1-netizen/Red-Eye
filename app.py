@@ -554,6 +554,13 @@ elif page == "Satellite intelligence":
         st.divider()
         st.markdown("### Automated multispectral change analysis")
         st.caption("Downloads six-band Sentinel-2 GeoTIFF mosaics directly through Sentinel Hub, masks SCL cloud/shadow/invalid classes, calculates NDVI/NDWI/NDBI and stores the raster artifacts plus analysis report.")
+        raster_col_a, raster_col_b, raster_col_c = st.columns(3)
+        with raster_col_a:
+            raster_reference_days = st.selectbox("Reference interval", [15, 30, 60, 90], index=1, key="raster_reference_days")
+        with raster_col_b:
+            raster_radius = st.number_input("Raster area radius (km)", min_value=0.5, max_value=20.0, value=3.0, step=0.5, key="raster_radius")
+        with raster_col_c:
+            raster_resolution = st.selectbox("Raster resolution", [256, 512, 768, 1024], index=1, key="raster_resolution")
         hub_ids = secrets_manager.get_secret_values("SENTINEL_HUB_CLIENT_ID")
         hub_secrets = secrets_manager.get_secret_values("SENTINEL_HUB_CLIENT_SECRET")
         if not hub_ids or not hub_secrets:
@@ -575,7 +582,7 @@ elif page == "Satellite intelligence":
                             raise RuntimeError("Fewer than two public Sentinel-2 scenes were found for this area.")
                         latest_item = public_items[-1]
                         latest_day = date.fromisoformat((latest_item.get("properties") or {})["datetime"][:10])
-                        target_day = latest_day - timedelta(days=30)
+                        target_day = latest_day - timedelta(days=raster_reference_days)
                         older_items = []
                         for item in public_items[:-1]:
                             stamp = (item.get("properties") or {}).get("datetime")
@@ -591,7 +598,7 @@ elif page == "Satellite intelligence":
                             selected_asset["latitude"], selected_asset["longitude"], raster_radius)
                         public_result = redeye_raster_pipeline.collect_stac_pair(
                             selected_asset, reference_item, latest_item, bbox, storage,
-                            object_store=ObjectStore(), width=512, height=512,
+                            object_store=ObjectStore(), width=raster_resolution, height=raster_resolution,
                             threshold=0.15,
                         )
                         public_result["reference_date"] = reference_day.isoformat()
@@ -601,13 +608,6 @@ elif page == "Satellite intelligence":
                 except Exception as exc:
                     st.error(f"Public satellite raster comparison failed: {type(exc).__name__}: {exc}")
         else:
-            raster_col_a, raster_col_b, raster_col_c = st.columns(3)
-            with raster_col_a:
-                raster_reference_days = st.selectbox("Reference interval", [15, 30, 60, 90], index=1, key="raster_reference_days")
-            with raster_col_b:
-                raster_radius = st.number_input("Raster area radius (km)", min_value=0.5, max_value=20.0, value=3.0, step=0.5, key="raster_radius")
-            with raster_col_c:
-                raster_resolution = st.selectbox("Raster resolution", [256, 512, 768, 1024], index=1, key="raster_resolution")
             if st.button("Acquire imagery and calculate spectral change", type="primary", use_container_width=True):
                 try:
                     import redeye_raster_pipeline
