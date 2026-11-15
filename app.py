@@ -1824,8 +1824,12 @@ elif page == "Portfolio intelligence":
                 st.caption("No sector coverage has been recorded.")
         with right:
             st.markdown("#### Geographic footprint")
-            st.caption("Registered and starter targets. Pins locate monitored areas; they do not represent live activity.")
-            st_folium(render_asset_map(assets), height=300, use_container_width=True, returned_objects=[])
+            st.caption("All registered and starter targets are plotted on the rotatable globe. Markers locate assets; they do not represent live activity.")
+            st.plotly_chart(
+                render_asset_map(assets), use_container_width=True,
+                config={"displayModeBar": False, "scrollZoom": False, "displaylogo": False},
+                key="portfolio_geographic_globe",
+            )
 
         st.divider()
         st.markdown("### Intelligence systems")
