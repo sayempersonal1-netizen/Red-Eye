@@ -98,7 +98,7 @@ def start_embedded_scheduler():
 st.set_page_config(page_title="RED EYE | Global Intelligence", page_icon="🌐", layout="wide")
 storage.init_db()
 oil_assets = ensure_oil_targets(storage)
-start_embedded_scheduler()
+# Legacy multi-sector background scheduler is intentionally disabled for the oil-only product.
 
 st.markdown("""
 <style>
