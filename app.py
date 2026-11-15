@@ -6,11 +6,15 @@ import streamlit as st
 from folium.plugins import Fullscreen
 from streamlit_folium import st_folium
 
+import imagery
+import storage
+
 st.set_page_config(page_title="RED EYE | Global Intelligence", page_icon="🌐", layout="wide")
+storage.init_db()
 
 st.markdown("""
 <style>
-.block-container {padding-top:1.35rem;padding-bottom:2rem;max-width:1600px}
+.block-container {padding-top:1.2rem;padding-bottom:2rem;max-width:1700px}
 [data-testid="stMetric"] {background:rgba(120,130,150,.08);padding:13px;border-radius:12px}
 div[data-testid="stMetricValue"] {font-size:1.65rem}
 </style>
@@ -32,83 +36,81 @@ ASSET_TYPES = {
     "Infrastructure & environment": ["Dam / reservoir", "Construction site", "Urban area", "Forest / protected area"],
 }
 GIBS_LAYERS = {
-    "Sentinel-2 true colour (10m)": "Sentinel-2_L1C_Mosaic",
     "VIIRS corrected reflectance": "VIIRS_SNPP_CorrectedReflectance_TrueColor",
     "MODIS Terra corrected reflectance": "MODIS_Terra_CorrectedReflectance_TrueColor",
     "MODIS Aqua corrected reflectance": "MODIS_Aqua_CorrectedReflectance_TrueColor",
 }
 
-if "assets" not in st.session_state:
-    st.session_state.assets = []
-if "observations" not in st.session_state:
-    st.session_state.observations = []
+
+def asset_label(asset):
+    return f"{asset['name']} · {asset['sector']} · {asset['location']}"
+
+
+def render_asset_map(assets):
+    m = folium.Map(location=[18, 0], zoom_start=2, tiles="CartoDB dark_matter", control_scale=True)
+    for asset in assets:
+        popup = (
+            f"<b>{asset['name']}</b><br>{asset['sector']} · {asset['asset_type']}<br>"
+            f"{asset['location']}<br>{float(asset['latitude']):.5f}, {float(asset['longitude']):.5f}"
+        )
+        folium.Marker(
+            [asset["latitude"], asset["longitude"]], tooltip=asset["name"],
+            popup=folium.Popup(popup, max_width=320),
+            icon=folium.Icon(color="cadetblue", icon="industry", prefix="fa"),
+        ).add_to(m)
+    Fullscreen(position="topleft").add_to(m)
+    return m
+
 
 st.title("🌐 RED EYE")
 st.caption("GLOBAL COMMERCIAL · INDUSTRIAL · ECONOMIC INTELLIGENCE")
 st.markdown(
-    "A platform for monitoring real-world businesses, facilities, infrastructure and supply-chain "
-    "activity using satellite imagery, public datasets, geospatial analysis and AI."
+    "Monitor real-world businesses, facilities, infrastructure and supply-chain activity "
+    "with satellite imagery, public datasets, geospatial analysis and AI."
 )
 
+assets = storage.list_assets()
+observations = storage.list_observations()
+scenes = storage.list_scenes()
+
 with st.sidebar:
-    st.header("Workspace")
-    page = st.radio("Navigate", ["Global overview", "Asset registry", "Observation log", "Platform roadmap"], label_visibility="collapsed")
+    st.header("RED EYE workspace")
+    page = st.radio(
+        "Navigate",
+        ["Global overview", "Asset registry", "Satellite intelligence", "Evidence & observations", "Platform roadmap"],
+        label_visibility="collapsed",
+    )
     st.divider()
-    st.caption("RED EYE is being built in stages. Only connected data sources produce live observations; unconnected modules are clearly marked.")
+    st.caption("Live integrations are explicitly identified. A catalog match is evidence of image availability, not proof of business activity.")
 
 if page == "Global overview":
-    assets = st.session_state.assets
-    observations = st.session_state.observations
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Registered assets", len(assets))
     c2.metric("Sectors represented", len({a["sector"] for a in assets}))
-    c3.metric("Recorded observations", len(observations))
-    c4.metric("Live data integrations", "0", help="No external operational data feeds are currently connected in this refocused build.")
+    c3.metric("Satellite scenes catalogued", len(scenes))
+    c4.metric("Evidence records", len(observations))
 
-    st.subheader("Global asset map")
-    left, right = st.columns([1.8, 1])
-    with right:
-        st.markdown("**Satellite imagery context**")
-        layer_label = st.selectbox("Imagery layer", list(GIBS_LAYERS))
-        imagery_date = st.date_input("Imagery date", value=date.today() - timedelta(days=2), max_value=date.today())
-        show_imagery = st.checkbox("Show imagery layer", value=True)
-        st.caption("Imagery availability and acquisition dates vary by layer. A basemap is visual context, not proof of facility activity.")
-        st.divider()
-        st.markdown("**Monitoring coverage**")
-        if assets:
-            summary = pd.Series([a["sector"] for a in assets]).value_counts()
-            st.dataframe(summary.rename_axis("Sector").rename("Assets").reset_index(), use_container_width=True, hide_index=True)
-        else:
-            st.info("No monitored assets registered yet. Add facilities in Asset registry to begin building coverage.")
-    with left:
-        m = folium.Map(location=[20, 0], zoom_start=2, tiles="CartoDB dark_matter", control_scale=True)
-        if show_imagery:
-            layer = GIBS_LAYERS[layer_label]
-            gibs_url = (
-                "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/"
-                f"{layer}/default/{imagery_date.isoformat()}/"
-                "GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg"
-            )
-            folium.TileLayer(
-                tiles=gibs_url, attr="NASA GIBS", name=layer_label,
-                overlay=True, control=True, opacity=0.82, max_zoom=9,
-            ).add_to(m)
-        for asset in assets:
-            folium.Marker(
-                [asset["latitude"], asset["longitude"]],
-                tooltip=asset["name"],
-                popup=folium.Popup(
-                    f"<b>{asset['name']}</b><br>{asset['sector']} · {asset['asset_type']}<br>{asset['location']}<br>Status: Registered; live monitoring not yet connected",
-                    max_width=300,
-                ),
-                icon=folium.Icon(color="cadetblue", icon="industry", prefix="fa"),
-            ).add_to(m)
-        folium.LayerControl(collapsed=True).add_to(m)
-        Fullscreen(position="topleft").add_to(m)
-        st_folium(m, use_container_width=True, height=570, returned_objects=[])
+    st.subheader("Global asset coverage")
+    if assets:
+        left, right = st.columns([1.8, 1])
+        with left:
+            st_folium(render_asset_map(assets), use_container_width=True, height=570, returned_objects=[])
+        with right:
+            sector_counts = pd.Series([a["sector"] for a in assets]).value_counts()
+            st.markdown("**Assets by sector**")
+            st.dataframe(sector_counts.rename_axis("Sector").rename("Assets").reset_index(), use_container_width=True, hide_index=True)
+            st.markdown("**Recently catalogued satellite scenes**")
+            if scenes:
+                recent = pd.DataFrame(scenes)[["asset_name", "collection", "acquired_at", "cloud_cover"]].head(8)
+                st.dataframe(recent, use_container_width=True, hide_index=True)
+            else:
+                st.info("No scenes catalogued yet. Use Satellite intelligence to search a registered asset.")
+    else:
+        st.info("The asset registry is empty. Register a facility or location to start monitoring it.")
+        m = folium.Map(location=[20, 0], zoom_start=2, tiles="CartoDB dark_matter")
+        st_folium(m, use_container_width=True, height=430, returned_objects=[])
 
     st.subheader("Intelligence sectors")
-    sector_cols = st.columns(4)
     sector_descriptions = [
         ("Oil & energy", "Refineries, tank farms, terminals, LNG and power infrastructure"),
         ("Commercial & retail", "Retail networks, malls, warehouses and fulfillment centers"),
@@ -119,92 +121,192 @@ if page == "Global overview":
         ("Transportation & logistics", "Airports, rail yards, truck terminals and distribution hubs"),
         ("Infrastructure & environment", "Dams, construction, land-use change and environmental conditions"),
     ]
-    for i, (name, desc) in enumerate(sector_descriptions):
-        with sector_cols[i % 4]:
+    cols = st.columns(4)
+    for i, (name, description) in enumerate(sector_descriptions):
+        with cols[i % 4]:
             st.markdown(f"**{name}**")
-            st.caption(desc)
+            st.caption(description)
 
 elif page == "Asset registry":
-    st.subheader("Asset registry")
-    st.write("Create a structured watchlist of facilities and locations RED EYE should analyze. Registration does not imply that live monitoring is active.")
-    sector = st.selectbox("Sector", SECTORS, key="asset_sector")
+    st.subheader("Global asset registry")
+    st.write("Register facilities and locations with coordinates. These records are stored in the app's SQLite database.")
+    sector = st.selectbox("Sector", SECTORS, key="registry_sector")
     with st.form("asset_form", clear_on_submit=True):
         name = st.text_input("Asset / facility name", placeholder="e.g. Port of Rotterdam")
         asset_type = st.selectbox("Asset type", ASSET_TYPES[sector])
         location = st.text_input("Location", placeholder="City, region, country")
-        a, b = st.columns(2)
-        latitude = a.number_input("Latitude", min_value=-90.0, max_value=90.0, value=0.0, format="%.6f")
-        longitude = b.number_input("Longitude", min_value=-180.0, max_value=180.0, value=0.0, format="%.6f")
-        notes = st.text_area("Monitoring objective", placeholder="What should RED EYE measure or watch for at this location?")
+        col_a, col_b = st.columns(2)
+        latitude = col_a.number_input("Latitude", min_value=-90.0, max_value=90.0, value=0.0, format="%.6f")
+        longitude = col_b.number_input("Longitude", min_value=-180.0, max_value=180.0, value=0.0, format="%.6f")
+        objective = st.text_area("Monitoring objective", placeholder="What should RED EYE measure or compare at this site?")
         submitted = st.form_submit_button("Register asset", type="primary")
         if submitted:
             if not name.strip() or not location.strip():
                 st.error("Enter an asset name and location.")
+            elif any(a["name"].casefold() == name.strip().casefold() and a["location"].casefold() == location.strip().casefold() for a in assets):
+                st.error("An asset with this name and location is already registered.")
             else:
-                st.session_state.assets.append({
+                storage.add_asset({
                     "name": name.strip(), "sector": sector, "asset_type": asset_type,
-                    "location": location.strip(), "latitude": float(latitude),
-                    "longitude": float(longitude), "monitoring_objective": notes.strip(),
+                    "location": location.strip(), "latitude": latitude,
+                    "longitude": longitude, "monitoring_objective": objective.strip(),
                 })
-                st.success(f"Registered {name.strip()} for the current session.")
+                st.success(f"Registered {name.strip()}.")
+                st.rerun()
 
-    st.divider()
-    assets = st.session_state.assets
+    assets = storage.list_assets()
     if assets:
-        df = pd.DataFrame(assets)
-        st.dataframe(df, use_container_width=True, hide_index=True)
-        st.download_button("Export asset registry (CSV)", df.to_csv(index=False).encode("utf-8"), "red-eye-asset-registry.csv", "text/csv")
-        if st.button("Clear session asset registry"):
-            st.session_state.assets = []
-            st.rerun()
+        st.dataframe(pd.DataFrame(assets), use_container_width=True, hide_index=True)
+        st.download_button("Export asset registry CSV", pd.DataFrame(assets).to_csv(index=False).encode("utf-8"), "red-eye-assets.csv", "text/csv")
+        delete_choice = st.selectbox("Remove an asset", ["— Select —"] + [asset_label(a) for a in assets])
+        if delete_choice != "— Select —":
+            selected = next(a for a in assets if asset_label(a) == delete_choice)
+            st.warning("Deleting an asset also deletes its linked scene and observation records.")
+            if st.button("Delete selected asset", type="secondary"):
+                storage.delete_asset(selected["id"])
+                st.success("Asset and linked records deleted.")
+                st.rerun()
     else:
-        st.info("Your registry is empty. Add the first asset above.")
-    st.warning("Current prototype stores registry entries in Streamlit session memory only. Export the CSV to preserve them; persistent database storage is a planned platform component.")
+        st.info("No assets registered yet.")
 
-elif page == "Observation log":
-    st.subheader("Evidence and observation log")
-    st.write("A central record of what was observed, when it was observed, where the evidence came from, and how confident the assessment is.")
-    assets = st.session_state.assets
+elif page == "Satellite intelligence":
+    st.subheader("Satellite imagery discovery")
+    st.write("Search the public Element 84 Earth Search STAC catalogue for Sentinel-2 Level-2A scenes covering a registered facility. This retrieves scene metadata and source links; it does not yet run image classification or change detection.")
     if not assets:
         st.info("Register an asset first.")
     else:
+        selected_label = st.selectbox("Monitored asset", [asset_label(a) for a in assets])
+        selected_asset = next(a for a in assets if asset_label(a) == selected_label)
+        col_a, col_b, col_c = st.columns(3)
+        with col_a:
+            start_date = st.date_input("From", value=date.today() - timedelta(days=90), max_value=date.today())
+        with col_b:
+            end_date = st.date_input("To", value=date.today(), max_value=date.today())
+        with col_c:
+            radius_km = st.number_input("Search radius (km)", min_value=1, max_value=100, value=5)
+        col_d, col_e = st.columns(2)
+        with col_d:
+            max_cloud = st.slider("Maximum cloud cover (%)", 0, 100, 40)
+        with col_e:
+            result_limit = st.selectbox("Maximum scenes", [10, 20, 30, 50, 100], index=2)
+        search_clicked = st.button("Search Sentinel-2 archive", type="primary")
+        if search_clicked:
+            if start_date > end_date:
+                st.error("The start date must be on or before the end date.")
+            else:
+                with st.spinner("Searching the public satellite catalogue…"):
+                    try:
+                        result = imagery.search_sentinel2(
+                            selected_asset["latitude"], selected_asset["longitude"],
+                            radius_km, start_date, end_date, max_cloud, result_limit,
+                        )
+                        saved_ids = storage.save_scenes(selected_asset["id"], result["items"])
+                        st.session_state["last_stac_asset"] = selected_asset["id"]
+                        st.session_state["last_stac_items"] = result["items"]
+                        st.session_state["last_stac_bbox"] = result["bbox"]
+                        st.success(
+                            f"Catalogue returned {result['returned']} scene(s); "
+                            f"{len(result['items'])} met the cloud-cover filter. "
+                            f"{len(saved_ids)} scene record(s) saved."
+                        )
+                    except Exception as exc:
+                        st.error(f"Satellite catalogue search failed: {exc}")
+                        st.caption("The catalogue is a public best-effort service. Try again later or narrow the date range.")
+
+        if st.session_state.get("last_stac_asset") == selected_asset["id"]:
+            items = st.session_state.get("last_stac_items", [])
+            if items:
+                summaries = [imagery.scene_summary(item) for item in items]
+                table = pd.DataFrame(summaries)
+                display_cols = [c for c in ["Scene ID", "Acquired (UTC)", "Cloud cover (%)", "Platform", "Instrument", "Processing baseline"] if c in table]
+                st.dataframe(table[display_cols], use_container_width=True, hide_index=True)
+                for idx, item in enumerate(items):
+                    summary = summaries[idx]
+                    acquired = summary.get("Acquired (UTC)") or "Acquisition time unavailable"
+                    cloud = summary.get("Cloud cover (%)")
+                    cloud_text = f"{cloud:.1f}%" if isinstance(cloud, (int, float)) else "not reported"
+                    with st.expander(f"{acquired} · cloud {cloud_text} · {item.get('id','')}"):
+                        assets_found = item.get("assets") or {}
+                        thumbnail = summary.get("Thumbnail")
+                        if thumbnail:
+                            st.image(thumbnail, caption="Catalogue thumbnail (if provided by source)")
+                        st.write("**Scene metadata**")
+                        st.json(item.get("properties") or {})
+                        links = []
+                        for key in ["visual", "red", "green", "blue", "nir", "scl", "thumbnail"]:
+                            href = (assets_found.get(key) or {}).get("href")
+                            if href:
+                                links.append((key, href))
+                        for key, href in links:
+                            st.markdown(f"- [{key} asset]({href})")
+                        self_link = summary.get("STAC item")
+                        if self_link:
+                            st.markdown(f"[Open STAC item metadata]({self_link})")
+                st.caption("Cloud cover is scene-level metadata, not a guarantee that the asset itself is cloud-free. Scene footprints may only partially cover the search area.")
+            else:
+                st.info("No matching scenes were returned for this asset, date range and cloud threshold.")
+        else:
+            st.info("Run a catalogue search to discover imagery for this facility.")
+
+    st.divider()
+    st.markdown("**Historical scene archive**")
+    saved_scenes = storage.list_scenes()
+    if saved_scenes:
+        scene_df = pd.DataFrame(saved_scenes)
+        show = [c for c in ["asset_name", "collection", "acquired_at", "cloud_cover", "item_url"] if c in scene_df]
+        st.dataframe(scene_df[show], use_container_width=True, hide_index=True)
+        st.download_button("Export scene catalogue CSV", scene_df.to_csv(index=False).encode("utf-8"), "red-eye-satellite-scenes.csv", "text/csv")
+    else:
+        st.caption("No satellite scenes have been catalogued yet.")
+
+elif page == "Evidence & observations":
+    st.subheader("Evidence and observation log")
+    st.write("Record what was observed, when, from which source, and how confident the assessment is. Keep observable evidence separate from interpretation.")
+    if not assets:
+        st.info("Register an asset before adding observations.")
+    else:
         with st.form("observation_form", clear_on_submit=True):
-            selected_asset = st.selectbox("Asset", [a["name"] for a in assets])
+            chosen = st.selectbox("Asset", [asset_label(a) for a in assets])
+            selected = next(a for a in assets if asset_label(a) == chosen)
             observed_on = st.date_input("Observation date", value=date.today())
             source = st.selectbox("Evidence source", ["Satellite imagery", "AIS / vessel data", "Public company / facility data", "Government / statistical dataset", "Other"])
             observation_type = st.selectbox("Observation type", ["Baseline established", "Visible site change", "Activity estimate", "Infrastructure change", "Anomaly for review", "Other"])
-            finding = st.text_area("What was observed?", placeholder="Describe the observable evidence. Separate facts from interpretation.")
+            finding = st.text_area("Finding", placeholder="Describe the observable evidence. Do not state an inference as a confirmed fact.")
             confidence = st.select_slider("Assessment confidence", options=["Low", "Medium", "High"])
             source_reference = st.text_input("Source reference / URL", placeholder="Dataset, image ID, timestamp or public URL")
-            save_observation = st.form_submit_button("Save observation", type="primary")
-            if save_observation:
+            save = st.form_submit_button("Save evidence record", type="primary")
+            if save:
                 if not finding.strip():
-                    st.error("Describe the observation before saving.")
+                    st.error("Enter an observation before saving.")
                 else:
-                    st.session_state.observations.append({
-                        "asset": selected_asset, "date": observed_on.isoformat(),
-                        "source": source, "type": observation_type, "finding": finding.strip(),
-                        "confidence": confidence, "source_reference": source_reference.strip(),
+                    storage.add_observation({
+                        "asset_id": selected["id"], "observed_at": observed_on.isoformat(),
+                        "source": source, "observation_type": observation_type,
+                        "finding": finding.strip(), "confidence": confidence,
+                        "source_reference": source_reference.strip(),
                     })
-                    st.success("Observation saved for this session.")
-    if st.session_state.observations:
-        odf = pd.DataFrame(st.session_state.observations)
-        st.dataframe(odf, use_container_width=True, hide_index=True)
-        st.download_button("Export observation log (CSV)", odf.to_csv(index=False).encode("utf-8"), "red-eye-observations.csv", "text/csv")
-    st.caption("An observation is not automatically a verified operational fact. Every future AI assessment must retain timestamps, source references, uncertainty and human-review status.")
+                    st.success("Evidence record saved.")
+                    st.rerun()
+    records = storage.list_observations()
+    if records:
+        df = pd.DataFrame(records)
+        st.dataframe(df, use_container_width=True, hide_index=True)
+        st.download_button("Export evidence log CSV", df.to_csv(index=False).encode("utf-8"), "red-eye-evidence.csv", "text/csv")
+    else:
+        st.info("No evidence records yet.")
+    st.caption("An observation is not automatically a verified operational fact. Every assessment should retain its source, timestamp, uncertainty and review status.")
 
 else:
     st.subheader("Platform roadmap")
-    st.write("The build is organized around the full RED EYE mission. Modules are not presented as live until their data pipelines and analysis have been implemented and validated.")
     roadmap = [
-        ("1. Global asset registry", "Facility records, coordinates, sectors, areas of interest and monitoring objectives.", "Foundation"),
-        ("2. Earth-observation pipeline", "Discover and retrieve suitable Sentinel / Landsat / other imagery; store metadata, timestamps and provenance.", "Next"),
-        ("3. Historical baselines", "Build repeat-observation histories for each registered site and account for image resolution, cloud and revisit gaps.", "Planned"),
-        ("4. AI geospatial analysis", "Facility-specific object detection, segmentation, change detection and activity estimation.", "Planned"),
-        ("5. Cross-source intelligence", "Integrate permitted AIS, ports, company disclosures, trade, weather, environmental and public datasets.", "Planned"),
-        ("6. Anomaly and trend engine", "Compare sites with their own baselines and relevant peers; score changes with explainable confidence.", "Planned"),
-        ("7. Intelligence products", "Maps, facility profiles, sector dashboards, evidence-backed reports and configurable alerts.", "Planned"),
-        ("8. Production platform", "Persistent database, scheduled jobs, access control, audit trail, APIs and scalable deployment.", "Planned"),
+        ("Asset registry and evidence database", "Persistent facility records, coordinates, sectors and evidence history.", "Implemented"),
+        ("Sentinel-2 imagery discovery", "Search public STAC catalogue by facility location, date and cloud cover; save scene metadata and asset links.", "Implemented"),
+        ("Historical imagery comparison", "Retrieve comparable scenes, align imagery and calculate validated change indicators.", "Next"),
+        ("Sector-specific computer vision", "Facility-aware detection and segmentation for tanks, yards, buildings, stockpiles and other assets.", "Planned"),
+        ("Cross-source intelligence", "Integrate permitted AIS, port, company, trade, weather and government datasets.", "Planned"),
+        ("Anomaly and trend engine", "Compare a site with its own history and relevant peer facilities with explainable confidence.", "Planned"),
+        ("Reports and alerts", "Evidence-linked facility profiles, sector dashboards, reports and configurable notifications.", "Planned"),
+        ("Production deployment", "Managed database, scheduled ingestion, access control, audit trail, backups and monitoring.", "Planned"),
     ]
     for title, description, status in roadmap:
         with st.container(border=True):
@@ -213,14 +315,14 @@ else:
             a.caption(description)
             b.markdown(f"**{status}**")
     st.divider()
-    st.markdown("**Core engineering principles**")
+    st.markdown("**Analytical standards**")
     st.markdown(
-        "- Distinguish directly observed evidence from AI inference and business interpretation.\n"
-        "- Never infer sales, revenue, production or operational status from imagery alone.\n"
-        "- Store source, timestamp, spatial resolution, processing version and confidence with every result.\n"
-        "- Compare like with like: sensor, season, viewing geometry, resolution and cloud conditions matter.\n"
-        "- Treat satellite revisit and public-data availability as constraints; do not imply uninterrupted observation."
+        "- Satellite scenes are intermittent observations, not continuous surveillance.\n"
+        "- Scene availability is not proof of business activity or operational status.\n"
+        "- Cloud cover, sensor resolution, seasonality and viewing geometry affect comparisons.\n"
+        "- Never infer sales, revenue or production from imagery alone.\n"
+        "- Preserve source IDs, timestamps, processing versions and confidence with every result."
     )
 
 st.divider()
-st.caption("RED EYE · Early platform foundation · External operational data integrations are not yet connected.")
+st.caption("RED EYE · Intelligence platform foundation · Sentinel-2 STAC discovery connected · AI analysis and cross-source integrations remain under development.")
