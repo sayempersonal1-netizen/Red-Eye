@@ -519,6 +519,29 @@ elif page == "Cross-source data":
         selected_asset = next(item for item in assets if asset_label(item) == selected_label)
         radius_km = st.slider("Nearby infrastructure search radius (km)", 0.5, 25.0, 5.0, 0.5)
         weather_days = st.selectbox("Historical weather period", [7, 30, 90, 180], index=1)
+
+        st.markdown("### One-click multi-source collection")
+        st.caption("Runs every currently configured and applicable connector for this asset. Each source is isolated, so one provider failure does not stop the others.")
+        pipeline_days = st.selectbox("Collection lookback (days)", [7, 30, 90], index=1, key="pipeline_days")
+        if st.button("Run complete collection for this asset", type="primary", use_container_width=True):
+            try:
+                import redeye_pipeline
+                with st.spinner("Collecting satellite catalogue, weather, infrastructure and configured economic data…"):
+                    pipeline_result = redeye_pipeline.collect_asset(
+                        selected_asset, storage, secrets_manager,
+                        lookback_days=pipeline_days, radius_km=radius_km,
+                    )
+                st.session_state["last_pipeline_result"] = pipeline_result
+            except Exception as exc:
+                st.error(f"Collection pipeline failed: {type(exc).__name__}: {exc}")
+        pipeline_result = st.session_state.get("last_pipeline_result")
+        if pipeline_result and pipeline_result.get("asset_id") == selected_asset["id"]:
+            pc1, pc2, pc3 = st.columns(3)
+            pc1.metric("Successful connectors", pipeline_result["successful"])
+            pc2.metric("Unavailable connectors", pipeline_result["unavailable"])
+            pc3.metric("Not configured", pipeline_result["skipped"])
+            st.dataframe(pd.DataFrame(pipeline_result["results"]), use_container_width=True, hide_index=True)
+
         st.markdown("### Public data — no provider key required")
         c_weather, c_osm = st.columns(2)
         with c_weather:
