@@ -45,6 +45,13 @@ def collect_asset(asset, storage, secrets, lookback_days=30, radius_km=5):
         return save_result(result)
     record("Open-Meteo historical weather", open_meteo)
 
+    def nasa_power():
+        result = data.fetch_nasa_power_daily(
+            asset["latitude"], asset["longitude"], start, today - timedelta(days=2),
+        )
+        return save_result(result)
+    record("NASA POWER daily climate and solar context", nasa_power)
+
     ow_keys = secrets.get_secret_values("OPENWEATHER_API_KEY")
     if ow_keys:
         def openweather():
