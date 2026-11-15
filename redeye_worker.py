@@ -35,6 +35,40 @@ def run_cycle(lookback_days=30):
             "assets_processed": len(assets), "results": results}
 
 
+
+def run_raster_cycle():
+    """Acquire current/reference multispectral mosaics and persist change products."""
+    import redeye_raster_pipeline as raster_pipeline
+    from redeye_object_store import ObjectStore
+
+    storage.init_db()
+    if not secrets.get_secret_values("SENTINEL_HUB_CLIENT_ID") or not secrets.get_secret_values("SENTINEL_HUB_CLIENT_SECRET"):
+        LOG.info("Raster monitoring skipped: Sentinel Hub OAuth credentials are not configured.")
+        return {"assets_processed": 0, "status": "credentials_not_configured"}
+    assets = storage.list_assets()
+    results = []
+    store = ObjectStore()
+    for asset in assets:
+        try:
+            result = raster_pipeline.collect_raster_change(
+                asset, secrets, storage, object_store=store,
+                reference_days=int(os.getenv("REDEYE_RASTER_REFERENCE_DAYS", "30")),
+                radius_km=float(os.getenv("REDEYE_RASTER_RADIUS_KM", "3")),
+                window_days=int(os.getenv("REDEYE_RASTER_WINDOW_DAYS", "3")),
+                max_cloud=int(os.getenv("REDEYE_RASTER_MAX_CLOUD", "40")),
+                width=int(os.getenv("REDEYE_RASTER_WIDTH", "1024")),
+                height=int(os.getenv("REDEYE_RASTER_HEIGHT", "1024")),
+            )
+            results.append(result)
+            LOG.info("Raster comparison stored for %s", asset["name"])
+        except Exception:
+            LOG.exception("Raster monitoring failed for %s", asset["name"])
+            results.append({"asset_id": asset["id"], "error": "Raster job failed; see worker logs."})
+    return {"run_at": datetime.now(timezone.utc).isoformat(),
+            "assets_processed": len(assets), "results": results}
+
+
+
 def main():
     from apscheduler.schedulers.blocking import BlockingScheduler
     logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
@@ -44,8 +78,14 @@ def main():
                       id="global_asset_collection", max_instances=1,
                       coalesce=True, misfire_grace_time=1800,
                       kwargs={"lookback_days": int(os.getenv("REDEYE_MONITOR_LOOKBACK_DAYS", "30"))})
-    LOG.info("RED EYE worker starting; interval=%s minutes", interval)
+    raster_interval = max(60, int(os.getenv("REDEYE_RASTER_INTERVAL_HOURS", "24")) * 60)
+    scheduler.add_job(run_raster_cycle, "interval", minutes=raster_interval,
+                      id="global_multispectral_raster_monitor", max_instances=1,
+                      coalesce=True, misfire_grace_time=3600)
+    LOG.info("RED EYE worker starting; collection=%s minutes, raster=%s minutes",
+             interval, raster_interval)
     run_cycle()
+    run_raster_cycle()
     scheduler.start()
 
 
