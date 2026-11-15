@@ -83,6 +83,11 @@ def migrate(sqlite_path=None):
                     (asset["name"], asset["location"])).fetchone()
                 if existing:
                     target_id = existing["id"]
+                    target.execute(
+                        """UPDATE assets SET sector=%s,asset_type=%s,latitude=%s,longitude=%s,
+                        monitoring_objective=%s WHERE id=%s""",
+                        (asset["sector"], asset["asset_type"], asset["latitude"],
+                         asset["longitude"], asset["monitoring_objective"], target_id))
                 else:
                     target_id = asset["id"]
                     target.execute(
