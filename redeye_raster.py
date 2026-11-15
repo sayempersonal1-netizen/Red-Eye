@@ -166,7 +166,7 @@ def fetch_stac_scene(item, bbox, width=1024, height=1024):
             invalid_bits = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5)
             valid &= (qa_values & invalid_bits) == 0
         else:
-            valid &= np.isin(qa.astype(np.uint8), [4, 5, 6, 7])
+            valid &= np.isin(qa.astype(np.uint8), [4, 5, 6])
     scl = qa if qa_href else np.zeros((grid["height"], grid["width"]), dtype=np.float32)
     valid &= np.isfinite(bands["red"]) & (bands["red"] >= 0)
     props = item.get("properties") or {}
@@ -234,13 +234,22 @@ def analyze_multispectral(scene):
 
 
 def compare_multispectral(previous, current, threshold=0.15):
+    if previous["bands"]["red"].shape != current["bands"]["red"].shape:
+        raise ValueError("Multispectral scenes must have identical dimensions.")
+    if previous.get("crs") and current.get("crs") and previous["crs"] != current["crs"]:
+        raise ValueError("Multispectral scenes must use the same CRS.")
+    if previous.get("transform") and current.get("transform") and previous["transform"] != current["transform"]:
+        raise ValueError("Multispectral scenes must use the same affine grid.")
+    common_mask = np.asarray(previous["valid_mask"], dtype=bool) & np.asarray(current["valid_mask"], dtype=bool)
+    if not common_mask.any():
+        raise ValueError("No common valid pixels remain after cloud and quality masking.")
     previous_result = analyze_multispectral(previous)
     current_result = analyze_multispectral(current)
     comparisons = {
         name: compare_index_layers(previous_result["indices"][name],
                                    current_result["indices"][name],
                                    threshold=threshold,
-                                   valid_mask=previous["valid_mask"] & current["valid_mask"])
+                                   valid_mask=common_mask)
         for name in ("NDVI", "NDWI", "NDBI")
     }
     return {
