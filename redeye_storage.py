@@ -7,10 +7,62 @@ from pathlib import Path
 from uuid import uuid4
 
 DB_PATH = os.getenv("REDEYE_DB_PATH", str(Path("data") / "redeye.db"))
+DATABASE_URL = os.getenv("DATABASE_URL") or os.getenv("REDEYE_DATABASE_URL")
+
+
+class _PostgresConnection:
+    """Small SQLite-compatible SQL facade for the existing parameterized storage methods."""
+    def __init__(self, connection):
+        self.connection = connection
+
+    @staticmethod
+    def _sql(query):
+        statement = query.replace("?", "%s")
+        ignore = statement.lstrip().upper().startswith("INSERT OR IGNORE INTO")
+        if ignore:
+            statement = statement.replace("INSERT OR IGNORE INTO", "INSERT INTO", 1)
+            if "ON CONFLICT" not in statement.upper():
+                statement = statement.rstrip().rstrip(";") + " ON CONFLICT DO NOTHING"
+        return statement
+
+    def execute(self, query, params=()):
+        return self.connection.execute(self._sql(query), params)
+
+    def executescript(self, script):
+        for statement in script.split(";"):
+            if statement.strip():
+                self.connection.execute(statement)
+
+    def commit(self):
+        self.connection.commit()
+
+    def rollback(self):
+        self.connection.rollback()
+
+    def close(self):
+        self.connection.close()
 
 
 @contextmanager
 def connect():
+    if DATABASE_URL:
+        try:
+            import psycopg
+            from psycopg.rows import dict_row
+        except ImportError as exc:
+            raise RuntimeError("DATABASE_URL requires psycopg[binary]. Install project requirements.") from exc
+        connection = psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=15)
+        adapter = _PostgresConnection(connection)
+        try:
+            yield adapter
+            adapter.commit()
+        except Exception:
+            adapter.rollback()
+            raise
+        finally:
+            adapter.close()
+        return
+
     path = Path(DB_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path, timeout=20)
@@ -112,6 +164,20 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_raster_products_asset_date
             ON raster_products(asset_id, observed_at);
         """)
+        if DATABASE_URL:
+            db.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+            db.execute("ALTER TABLE assets ADD COLUMN IF NOT EXISTS geom geometry(Point,4326)")
+            db.execute("""UPDATE assets SET geom=ST_SetSRID(ST_MakePoint(longitude,latitude),4326)
+                          WHERE geom IS NULL""")
+            db.execute("CREATE INDEX IF NOT EXISTS idx_assets_geom ON assets USING GIST(geom)")
+            db.execute("""CREATE OR REPLACE FUNCTION redeye_sync_asset_geom() RETURNS trigger AS $
+                          BEGIN
+                            NEW.geom := ST_SetSRID(ST_MakePoint(NEW.longitude,NEW.latitude),4326);
+                            RETURN NEW;
+                          END; $ LANGUAGE plpgsql""")
+            db.execute("DROP TRIGGER IF EXISTS trg_redeye_sync_asset_geom ON assets")
+            db.execute("""CREATE TRIGGER trg_redeye_sync_asset_geom BEFORE INSERT OR UPDATE OF latitude,longitude
+                          ON assets FOR EACH ROW EXECUTE FUNCTION redeye_sync_asset_geom()""")
 
 
 def list_assets():
