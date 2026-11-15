@@ -48,6 +48,11 @@ def _embedded_heartbeat():
 def _embedded_global_collection():
     import redeye_global as global_engine
     result = global_engine.run_global_cycle()
+    promoted_ids = result.get("promoted_asset_ids") or []
+    if promoted_ids:
+        import redeye_worker
+        result["new_target_collection"] = redeye_worker.run_cycle(asset_ids=promoted_ids)
+        result["new_target_raster"] = redeye_worker.run_raster_cycle(asset_ids=promoted_ids)
     storage.update_worker_status("running", detail="Embedded scheduler active · global discovery cycle complete")
     return result
 
