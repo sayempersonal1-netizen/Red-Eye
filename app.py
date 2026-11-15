@@ -26,11 +26,17 @@ st.caption("Satellite observation and thermal-anomaly monitoring · Bangladesh")
 
 with st.sidebar:
     st.header("Monitoring controls")
+    configured_key = os.getenv("FIRMS_MAP_KEY", "")
+    try:
+        configured_key = configured_key or st.secrets.get("FIRMS_MAP_KEY", "")
+    except Exception:
+        # Streamlit raises when no secrets.toml is configured; manual entry still works.
+        pass
     firms_key = st.text_input(
         "NASA FIRMS MAP_KEY",
-        value=os.getenv("FIRMS_MAP_KEY", ""),
+        value=configured_key,
         type="password",
-        help="Your key is used only for this request. Do not commit it to GitHub.",
+        help="Stored in Streamlit's secret settings or entered for this session. Never commit it to GitHub.",
     )
     source = st.selectbox(
         "Satellite feed",
@@ -41,7 +47,8 @@ with st.sidebar:
             "VIIRS_NOAA21_NRT": "NOAA-21 VIIRS (near real-time)",
         }[x],
     )
-    days = st.slider("Look-back window (days)", min_value=1, max_value=10, value=2)
+    # NASA FIRMS Area API currently accepts a 1–5 day range per request.
+    days = st.slider("Look-back window (days)", min_value=1, max_value=5, value=2)
     min_confidence = st.selectbox("Minimum confidence", ["All", "nominal", "high"], index=0)
     st.divider()
     st.subheader("GIBS imagery")
@@ -63,6 +70,8 @@ def load_firms(map_key: str, feed: str, lookback: int) -> pd.DataFrame:
     response.raise_for_status()
     if "Invalid MAP_KEY" in response.text or "Error" in response.text[:200]:
         raise ValueError(response.text[:300])
+    if response.text.lstrip().startswith("<"):
+        raise ValueError("NASA FIRMS returned an unexpected HTML response. Check the MAP_KEY and try again.")
     from io import StringIO
     return pd.read_csv(StringIO(response.text))
 
