@@ -122,7 +122,7 @@ def fetch_stac_scene(item, bbox, width=1024, height=1024):
     }
     bands = {}
     for name, options in aliases.items():
-        href, _ = _stac_asset_href(item, options)
+        href, asset_key = _stac_asset_href(item, options)
         output = np.full((grid["height"], grid["width"]), np.nan, dtype=np.float32)
         with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
                           CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.TIF",
@@ -135,6 +135,10 @@ def fetch_stac_scene(item, bbox, width=1024, height=1024):
                     resampling=RasterResampling.bilinear, num_threads=2)
                 scale = source.scales[0] if source.scales else 1.0
                 offset = source.offsets[0] if source.offsets else 0.0
+        band_asset = (item.get("assets") or {}).get(asset_key) or {}
+        band_metadata = (band_asset.get("raster:bands") or [{}])[0]
+        scale = band_metadata.get("scale", scale)
+        offset = band_metadata.get("offset", offset)
         finite = np.isfinite(output)
         if scale not in (None, 0, 1):
             output[finite] *= float(scale)
