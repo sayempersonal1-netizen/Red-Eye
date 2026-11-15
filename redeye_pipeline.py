@@ -114,21 +114,37 @@ def collect_asset(asset, storage, secrets, lookback_days=30, radius_km=5):
 
     earthdata_tokens = secrets.get_secret_values("NASA_EARTHDATA_TOKEN")
     if earthdata_tokens:
-        def cmr():
-            bbox = imagery.point_buffer_bbox(asset["latitude"], asset["longitude"], radius_km)
-            result, slot = _try_keys(earthdata_tokens, lambda token: data.search_nasa_cmr_granules(
-                token, bbox, start, today, "HLSL30"))
-            rows = [{
-                "observed_at": item.get("time_start") or today.isoformat(),
-                "metric": "nasa_hls_granule", "value": 1.0, "unit": "granule",
-                "metadata": {"granule_id": item.get("producer_granule_id"),
-                             "collection": "HLSL30", "links": item.get("links")},
-            } for item in result["items"]]
-            saved = storage.save_external_observations(asset["id"], result["source"], rows)
-            return f"{len(result['items'])} granules; saved {saved} (credential slot {slot})"
-        record("NASA Earthdata HLS catalogue", cmr)
+        for collection in ("HLSL30", "HLSS30"):
+            def cmr(collection=collection):
+                bbox = imagery.point_buffer_bbox(asset["latitude"], asset["longitude"], radius_km)
+                result, slot = _try_keys(earthdata_tokens, lambda token: data.search_nasa_cmr_granules(
+                    token, bbox, start, today, collection))
+                rows = [{
+                    "observed_at": item.get("time_start") or today.isoformat(),
+                    "metric": "nasa_hls_granule", "value": 1.0, "unit": "granule",
+                    "metadata": {"granule_id": item.get("producer_granule_id"),
+                                 "collection": collection, "links": item.get("links")},
+                } for item in result["items"]]
+                saved = storage.save_external_observations(asset["id"], result["source"], rows)
+                return f"{len(result['items'])} granules; saved {saved} (credential slot {slot})"
+            record(f"NASA Earthdata {collection} catalogue", cmr)
     else:
         results.append({"provider": "NASA Earthdata", "status": "skipped", "details": "No Earthdata token configured"})
+
+    ais_keys = secrets.get_secret_values("AISSTREAM_API_KEY")
+    sector_text = (str(asset.get("sector", "")) + " " + str(asset.get("asset_type", ""))).lower()
+    if ais_keys and any(term in sector_text for term in ("maritime", "port", "harbour", "harbor", "shipping", "vessel")):
+        def ais():
+            bbox = imagery.point_buffer_bbox(asset["latitude"], asset["longitude"], radius_km)
+            result, slot = _try_keys(ais_keys, lambda key: data.fetch_aisstream_snapshot(
+                key, bbox, capture_seconds=5, max_messages=150))
+            saved = storage.save_external_observations(asset["id"], result["source"], result["rows"])
+            return f"{len(result['rows'])} live vessel reports; saved {saved} (credential slot {slot})"
+        record("AISstream live vessel snapshot", ais)
+    elif not ais_keys:
+        results.append({"provider": "AISstream", "status": "skipped", "details": "No AISstream API key configured"})
+    else:
+        results.append({"provider": "AISstream", "status": "skipped", "details": "Not applicable to this asset type"})
 
     planet_keys = secrets.get_secret_values("PLANET_API_KEY")
     if planet_keys:
