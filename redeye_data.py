@@ -484,7 +484,7 @@ def fetch_openweather_forecast(api_key, latitude, longitude, units="metric", cou
         for metric, value, unit in values:
             if value is not None:
                 rows.append({
-                    "observed_at": str(entry.get("dt_txt") or observed_at),
+                    "observed_at": observed_at,
                     "metric": metric, "value": float(value), "unit": unit,
                     "metadata": {"provider_timestamp": int(timestamp),
                                  "weather": weather.get("description"),
