@@ -496,3 +496,78 @@ def fetch_openweather_forecast(api_key, latitude, longitude, units="metric", cou
             "metadata": {"returned_intervals": len(entries),
                          "city": (payload.get("city") or {}).get("name"),
                          "forecast_step": "3 hours"}}
+
+def fetch_nasa_power_daily(latitude, longitude, start_date=None, end_date=None):
+    """Fetch NASA POWER daily point climate and solar context for an asset.
+
+    POWER is gridded environmental context, not a direct measurement at the
+    facility. Its daily service is available without a NASA API key.
+    """
+    end_date = end_date or date.today() - timedelta(days=2)
+    start_date = start_date or end_date - timedelta(days=29)
+    if start_date > end_date:
+        raise ValueError("NASA POWER start date must be on or before end date.")
+    parameters = [
+        "T2M", "T2M_MAX", "T2M_MIN", "RH2M", "PRECTOTCORR",
+        "WS10M", "ALLSKY_SFC_SW_DWN",
+    ]
+    payload = _request_json(
+        "https://power.larc.nasa.gov/api/temporal/daily/point",
+        params={
+            "parameters": ",".join(parameters),
+            "community": "RE",
+            "longitude": float(longitude),
+            "latitude": float(latitude),
+            "start": start_date.strftime("%Y%m%d"),
+            "end": end_date.strftime("%Y%m%d"),
+            "format": "JSON",
+            "time-standard": "UTC",
+        },
+    )
+    properties = payload.get("properties") or {}
+    parameter_values = properties.get("parameter") or {}
+    units = properties.get("parameter_units") or {}
+    labels = {
+        "T2M": "air_temperature_mean",
+        "T2M_MAX": "air_temperature_max",
+        "T2M_MIN": "air_temperature_min",
+        "RH2M": "relative_humidity",
+        "PRECTOTCORR": "precipitation_corrected",
+        "WS10M": "wind_speed_10m",
+        "ALLSKY_SFC_SW_DWN": "surface_solar_irradiance",
+    }
+    rows = []
+    for parameter in parameters:
+        values = parameter_values.get(parameter) or {}
+        for day, raw_value in values.items():
+            try:
+                numeric = float(raw_value)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(numeric) or numeric <= -900:
+                continue
+            rows.append({
+                "observed_at": f"{day[:4]}-{day[4:6]}-{day[6:8]}",
+                "metric": labels[parameter],
+                "value": numeric,
+                "unit": units.get(parameter, ""),
+                "metadata": {
+                    "provider_parameter": parameter,
+                    "latitude": float(latitude),
+                    "longitude": float(longitude),
+                    "community": "RE",
+                    "time_standard": "UTC",
+                    "source_product": "NASA POWER daily point",
+                    "spatial_resolution_note": "Gridded environmental estimate; not an on-site sensor reading.",
+                },
+            })
+    return {
+        "source": "NASA POWER Daily",
+        "rows": rows,
+        "metadata": {
+            "latitude": float(latitude), "longitude": float(longitude),
+            "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
+            "parameters": parameters, "returned_observations": len(rows),
+            "time_standard": "UTC",
+        },
+    }
