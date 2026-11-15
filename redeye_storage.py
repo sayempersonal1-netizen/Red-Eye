@@ -97,6 +97,20 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_alerts_asset_status
             ON alerts(asset_id, status, created_at);
+        CREATE TABLE IF NOT EXISTS raster_products (
+            id TEXT PRIMARY KEY,
+            asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+            product_type TEXT NOT NULL,
+            observed_at TEXT NOT NULL,
+            reference_at TEXT NOT NULL DEFAULT '',
+            backend TEXT NOT NULL,
+            object_key TEXT NOT NULL,
+            metadata_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(asset_id, product_type, observed_at, reference_at)
+        );
+        CREATE INDEX IF NOT EXISTS idx_raster_products_asset_date
+            ON raster_products(asset_id, observed_at);
         """)
 
 
@@ -346,3 +360,44 @@ def update_alert_status(alert_id, status):
     with connect() as db:
         cursor = db.execute("UPDATE alerts SET status=? WHERE id=?", (status, alert_id))
     return cursor.rowcount == 1
+
+
+def save_raster_product(asset_id, product_type, observed_at, reference_at, object_ref, metadata):
+    """Persist object-store reference and reproducibility metadata for a raster product."""
+    backend = str(object_ref.get("backend") or "")
+    object_key = str(object_ref.get("key") or object_ref.get("path") or "")
+    if backend not in {"local", "s3"} or not object_key:
+        raise ValueError("Raster object reference is incomplete.")
+    product_id = str(uuid4())
+    with connect() as db:
+        db.execute(
+            """INSERT INTO raster_products
+            (id,asset_id,product_type,observed_at,reference_at,backend,object_key,metadata_json)
+            VALUES (?,?,?,?,?,?,?,?)
+            ON CONFLICT(asset_id,product_type,observed_at,reference_at)
+            DO UPDATE SET backend=excluded.backend,object_key=excluded.object_key,
+                          metadata_json=excluded.metadata_json""",
+            (product_id, asset_id, product_type, str(observed_at), str(reference_at),
+             backend, object_key, json.dumps(metadata, sort_keys=True, default=str)),
+        )
+        row = db.execute(
+            """SELECT * FROM raster_products WHERE asset_id=? AND product_type=?
+            AND observed_at=? AND reference_at=?""",
+            (asset_id, product_type, str(observed_at), str(reference_at)),
+        ).fetchone()
+    return dict(row)
+
+
+def list_raster_products(asset_id=None, limit=500):
+    query = "SELECT p.*, a.name AS asset_name FROM raster_products p JOIN assets a ON a.id=p.asset_id"
+    params = []
+    if asset_id:
+        query += " WHERE p.asset_id=?"
+        params.append(asset_id)
+    query += " ORDER BY p.observed_at DESC LIMIT ?"
+    params.append(int(limit))
+    with connect() as db:
+        rows = [dict(row) for row in db.execute(query, params)]
+    for row in rows:
+        row["metadata"] = json.loads(row.pop("metadata_json") or "{}")
+    return rows
