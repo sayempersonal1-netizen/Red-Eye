@@ -122,7 +122,8 @@ def collect_global_fred(force=False):
             completed += 1
         except Exception as exc:
             failures.append(f"{series_id}: {_safe_error(exc)}")
-    storage.set_global_scan_state("fred_last_date", today.isoformat())
+    if completed == len(FRED_SERIES):
+        storage.set_global_scan_state("fred_last_date", today.isoformat())
     return {"provider": "FRED", "status": "success" if completed else "unavailable",
             "series_completed": completed, "records": total, "errors": failures}
 
@@ -155,8 +156,9 @@ def collect_global_alpha(force=False):
             completed += 1
         except Exception as exc:
             failures.append(f"{function}: {_safe_error(exc)}")
-    storage.set_global_scan_state("alpha_cursor", (cursor + len(selected)) % len(ALPHA_FUNCTIONS))
-    storage.set_global_scan_state("alpha_last_date", today.isoformat())
+    if completed == len(selected):
+        storage.set_global_scan_state("alpha_cursor", (cursor + len(selected)) % len(ALPHA_FUNCTIONS))
+        storage.set_global_scan_state("alpha_last_date", today.isoformat())
     return {"provider": "Alpha Vantage", "status": "success" if completed else "unavailable",
             "commodities_requested": selected, "completed": completed,
             "records": total, "errors": failures,
