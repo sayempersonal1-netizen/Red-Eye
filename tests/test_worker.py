@@ -13,8 +13,9 @@ class WorkerTests(unittest.TestCase):
     @patch("redeye_imagery.search_catalogue")
     @patch("redeye_raster_pipeline.collect_stac_pair")
     @patch("redeye_object_store.ObjectStore")
+    @patch("redeye_worker.screen_all_assets", return_value=0)
     def test_raster_cycle_uses_public_stac_when_oauth_is_absent(
-        self, object_store, collect, search, save_scenes, list_assets, init_db, no_secrets
+        self, screen_assets, object_store, collect, search, save_scenes, list_assets, init_db, no_secrets
     ):
         today = date.today()
         asset = {"id": "asset-1", "name": "Test site", "latitude": 1.0, "longitude": 2.0}
