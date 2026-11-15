@@ -60,6 +60,17 @@ def cached_opie_check(api_key):
 def cached_sentinelhub_token(client_id, client_secret):
     return sentinelhub.access_token(client_id, client_secret)
 
+def try_provider_credentials(keys, operation):
+    """Try configured provider credentials in order without exposing key values."""
+    failures = []
+    for slot, key in enumerate(keys, start=1):
+        try:
+            return operation(key), slot
+        except Exception as exc:
+            failures.append(f"slot {slot}: {type(exc).__name__}")
+    raise RuntimeError("No configured credential succeeded (" + "; ".join(failures) + ").")
+
+
 
 def asset_label(asset):
     return f"{asset['name']} · {asset['sector']} · {asset['location']}"
@@ -575,8 +586,10 @@ elif page == "Cross-source data":
             commodity_interval = st.selectbox("Commodity frequency", ["monthly", "weekly", "daily"], index=0)
             if st.button("Retrieve commodity prices", disabled=not alpha_keys):
                 try:
-                    result = cross_data.fetch_alpha_vantage_commodity(
-                        alpha_keys[0], commodity, commodity_interval,
+                    result, key_slot = try_provider_credentials(
+                        alpha_keys, lambda key: cross_data.fetch_alpha_vantage_commodity(
+                            key, commodity, commodity_interval,
+                        ),
                     )
                     count = storage.save_external_observations(
                         selected_asset["id"], result["source"], result["rows"]
@@ -589,9 +602,11 @@ elif page == "Cross-source data":
             if st.button("Retrieve FRED series", disabled=not fred_keys):
                 try:
                     from datetime import date as _date, timedelta as _timedelta
-                    result = cross_data.fetch_fred_observations(
-                        fred_keys[0], fred_series,
-                        _date.today() - _timedelta(days=365), _date.today(),
+                    result, key_slot = try_provider_credentials(
+                        fred_keys, lambda key: cross_data.fetch_fred_observations(
+                            key, fred_series,
+                            _date.today() - _timedelta(days=365), _date.today(),
+                        ),
                     )
                     count = storage.save_external_observations(
                         selected_asset["id"], result["source"], result["rows"]
@@ -609,7 +624,9 @@ elif page == "Cross-source data":
             )
             if st.button("Retrieve EIA petroleum benchmark", disabled=not eia_keys):
                 try:
-                    result = cross_data.fetch_eia_series(eia_keys[0], eia_oil_series)
+                    result, key_slot = try_provider_credentials(
+                        eia_keys, lambda key: cross_data.fetch_eia_series(key, eia_oil_series),
+                    )
                     count = storage.save_external_observations(
                         selected_asset["id"], result["source"], result["rows"]
                     )
@@ -618,7 +635,9 @@ elif page == "Cross-source data":
                     st.error(f"EIA petroleum retrieval failed: {type(exc).__name__}: {exc}")
             if st.button("Retrieve EIA electricity data", disabled=not eia_keys):
                 try:
-                    result = cross_data.fetch_eia_electricity(eia_keys[0], eia_state, eia_sector)
+                    result, key_slot = try_provider_credentials(
+                        eia_keys, lambda key: cross_data.fetch_eia_electricity(key, eia_state, eia_sector),
+                    )
                     count = storage.save_external_observations(
                         selected_asset["id"], result["source"], result["rows"]
                     )
@@ -640,8 +659,10 @@ elif page == "Cross-source data":
                     start = _date.today() - _timedelta(days=planet_days)
                     end = _date.today()
                     with st.spinner("Searching Planet PSScene catalogue…"):
-                        result = cross_data.search_planet_scenes(
-                            planet_keys[0], bbox, start, end, planet_cloud,
+                        result, key_slot = try_provider_credentials(
+                            planet_keys, lambda key: cross_data.search_planet_scenes(
+                                key, bbox, start, end, planet_cloud,
+                            ),
                         )
                     planet_rows = []
                     for item in result["items"]:
@@ -690,8 +711,10 @@ elif page == "Cross-source data":
                     end = _date.today()
                     start = end - _timedelta(days=cmr_days)
                     with st.spinner("Searching NASA CMR…"):
-                        result = cross_data.search_nasa_cmr_granules(
-                            earthdata_tokens[0], bbox, start, end, cmr_collection,
+                        result, key_slot = try_provider_credentials(
+                            earthdata_tokens, lambda key: cross_data.search_nasa_cmr_granules(
+                                key, bbox, start, end, cmr_collection,
+                            ),
                         )
                     cmr_rows = [{
                         "observed_at": item.get("time_start") or start.isoformat(),
@@ -724,8 +747,10 @@ elif page == "Cross-source data":
                         selected_asset["latitude"], selected_asset["longitude"], radius_km
                     )
                     with st.spinner("Connecting to AISstream live feed…"):
-                        result = cross_data.fetch_aisstream_snapshot(
-                            ais_keys[0], vessel_bbox, capture_seconds,
+                        result, key_slot = try_provider_credentials(
+                            ais_keys, lambda key: cross_data.fetch_aisstream_snapshot(
+                                key, vessel_bbox, capture_seconds,
+                            ),
                         )
                     count = storage.save_external_observations(
                         selected_asset["id"], result["source"], result["rows"]
