@@ -2225,6 +2225,63 @@ elif page == "API & integrations":
                 col_label.caption(f"Secret name: `{key_name}`")
 
     st.divider()
+    st.markdown("### Live provider tests & ingestion")
+    st.write("Run real requests against AISstream, FRED and Alpha Vantage. Successful responses are saved to the selected asset's evidence history; key values are never shown.")
+    if not assets:
+        st.warning("Add or discover an asset before testing location-scoped providers.")
+    else:
+        maritime_assets = [item for item in assets if any(term in (str(item.get("sector", "")) + " " + str(item.get("asset_type", ""))).lower() for term in ("maritime", "port", "harbour", "harbor", "shipping", "vessel", "terminal"))]
+        preferred = maritime_assets[0] if maritime_assets else assets[0]
+        asset_labels = [f"{item['name']} · {item.get('location', '')}" for item in assets]
+        preferred_index = next((i for i, item in enumerate(assets) if item["id"] == preferred["id"]), 0)
+        provider_asset_label = st.selectbox("Test location / evidence target", asset_labels, index=preferred_index, key="provider_test_asset")
+        provider_asset = assets[asset_labels.index(provider_asset_label)]
+        if not maritime_assets:
+            st.caption("No maritime asset is registered yet. AISstream can still be tested around the selected coordinates, but choose a port or shipping facility for meaningful vessel coverage.")
+        p_ais, p_fred, p_alpha = st.columns(3)
+        ais_test_keys = secrets_manager.get_secret_values("AISSTREAM_API_KEY")
+        fred_test_keys = secrets_manager.get_secret_values("FRED_API_KEY")
+        alpha_test_keys = secrets_manager.get_secret_values("ALPHAVANTAGE_API_KEY")
+        with p_ais:
+            st.markdown("**AISstream · live vessel feed**")
+            st.caption(f"{len(ais_test_keys)} credential slot(s) · bounded 8-second live sample")
+            if st.button("Test & collect AISstream", disabled=not ais_test_keys, use_container_width=True, key="test_aisstream"):
+                try:
+                    import redeye_data as provider_data
+                    bbox = imagery.point_buffer_bbox(provider_asset["latitude"], provider_asset["longitude"], 5)
+                    with st.spinner("Opening AISstream and capturing vessel positions…"):
+                        result, slot = try_provider_credentials(ais_test_keys, lambda key: provider_data.fetch_aisstream_snapshot(key, bbox, capture_seconds=8, max_messages=300))
+                    saved = storage.save_external_observations(provider_asset["id"], result["source"], result["rows"])
+                    st.success(f"Connected · {len(result['rows'])} reports received · {saved} saved · key slot {slot}")
+                    st.caption("A zero-message capture can still mean no vessel broadcast was received inside this short window.")
+                except Exception as exc:
+                    st.error(f"AISstream request failed: {type(exc).__name__}. Check provider access and subscription.")
+        with p_fred:
+            st.markdown("**FRED · economic series**")
+            st.caption(f"{len(fred_test_keys)} credential slot(s) · WTI daily benchmark")
+            if st.button("Test & collect FRED", disabled=not fred_test_keys, use_container_width=True, key="test_fred"):
+                try:
+                    import redeye_data as provider_data
+                    end_day = date.today()
+                    result, slot = try_provider_credentials(fred_test_keys, lambda key: provider_data.fetch_fred_observations(key, "DCOILWTICO", end_day - timedelta(days=365), end_day))
+                    saved = storage.save_external_observations(provider_asset["id"], result["source"], result["rows"])
+                    st.success(f"Connected · {len(result['rows'])} observations received · {saved} saved · key slot {slot}")
+                except Exception as exc:
+                    st.error(f"FRED request failed: {type(exc).__name__}. Check key validity and series access.")
+        with p_alpha:
+            st.markdown("**Alpha Vantage · commodities**")
+            st.caption(f"{len(alpha_test_keys)} credential slot(s) · WTI monthly benchmark")
+            if st.button("Test & collect Alpha Vantage", disabled=not alpha_test_keys, use_container_width=True, key="test_alpha_vantage"):
+                try:
+                    import redeye_data as provider_data
+                    result, slot = try_provider_credentials(alpha_test_keys, lambda key: provider_data.fetch_alpha_vantage_commodity(key, "WTI", "monthly"))
+                    saved = storage.save_external_observations(provider_asset["id"], result["source"], result["rows"])
+                    st.success(f"Connected · {len(result['rows'])} observations received · {saved} saved · key slot {slot}")
+                except Exception as exc:
+                    st.error(f"Alpha Vantage request failed: {type(exc).__name__}. Check key validity and provider rate limits.")
+        st.caption("These are live tests, not credential-presence checks. FRED and Alpha Vantage return market/economic context; AISstream returns a short live sample, not a historical vessel archive.")
+
+    st.divider()
     st.markdown("### Sentinel Hub imagery connector")
     sh_ids = secrets_manager.get_secret_values("SENTINEL_HUB_CLIENT_ID")
     sh_secrets = secrets_manager.get_secret_values("SENTINEL_HUB_CLIENT_SECRET")
