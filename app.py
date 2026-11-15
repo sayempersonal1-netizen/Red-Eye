@@ -308,12 +308,31 @@ if page == "Global overview":
         else:
             st.caption("No numeric observations are available for charting yet.")
 
-    with st.expander("Global asset deployment map", expanded=False):
+    with st.expander("Global asset deployment + NASA satellite context", expanded=False):
         if assets:
             sectors_filter = st.multiselect("Filter map by sector", sorted({str(x.get("sector", "Unclassified")) for x in assets}), default=[], key="overview_sector_filter")
             mapped = [x for x in assets if not sectors_filter or x.get("sector") in sectors_filter]
-            st.caption(f"Showing {len(mapped)} of {len(assets)} registered locations")
-            st_folium(render_asset_map(mapped), use_container_width=True, height=420, returned_objects=[])
+            map_col, layer_col = st.columns([1.5, 1])
+            with layer_col:
+                gibs_layer_name = st.selectbox("NASA GIBS imagery layer", list(GIBS_LAYERS), key="overview_gibs_layer")
+                gibs_date = st.date_input("Satellite browse date", value=date.today() - timedelta(days=2), key="overview_gibs_date")
+                st.caption("NASA GIBS provides global browse tiles for visual context. It is not a substitute for facility-resolution Sentinel/Landsat analysis.")
+            deployment_map = render_asset_map(mapped)
+            gibs_layer_id = GIBS_LAYERS[gibs_layer_name]
+            gibs_tiles = (
+                "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/"
+                f"{gibs_layer_id}/default/{gibs_date.isoformat()}/"
+                "GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg"
+            )
+            folium.TileLayer(
+                tiles=gibs_tiles, attr="NASA Global Imagery Browse Services (GIBS)",
+                name=f"NASA · {gibs_layer_name}", overlay=True, control=True,
+                opacity=0.78, max_zoom=9, show=True,
+            ).add_to(deployment_map)
+            folium.LayerControl(collapsed=False).add_to(deployment_map)
+            with map_col:
+                st.caption(f"Showing {len(mapped)} of {len(assets)} registered locations · NASA layer: {gibs_layer_name}")
+                st_folium(deployment_map, use_container_width=True, height=460, returned_objects=[])
         else:
             st.info("No assets registered. Add a site under Monitor → Asset registry.")
 
