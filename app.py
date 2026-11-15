@@ -1516,6 +1516,39 @@ elif page == "Cross-source data":
                                     st.caption(f"Preview unavailable: {type(preview_error).__name__}")
                 except Exception as exc:
                     st.error(f"Planet catalogue search failed: {type(exc).__name__}: {exc}")
+            if st.session_state.get("planet_items_asset_id") == selected_asset["id"]:
+                saved_planet_items = st.session_state.get("planet_items", [])
+                if saved_planet_items:
+                    st.markdown("**Planet asset access and entitlement check**")
+                    scene_options = {
+                        f"{item.get('id')} · {(item.get('properties') or {}).get('acquired', 'date unknown')}": item
+                        for item in saved_planet_items
+                    }
+                    chosen_scene_label = st.selectbox(
+                        "Planet scene to inspect", list(scene_options),
+                        key=f"planet_asset_scene_{selected_asset['id']}",
+                    )
+                    if st.button("Check available Planet downloads", use_container_width=True):
+                        chosen_scene = scene_options[chosen_scene_label]
+                        try:
+                            asset_info, _ = try_provider_credentials(
+                                planet_keys,
+                                lambda key: cross_data.get_planet_item_assets(
+                                    key, chosen_scene.get("id"), "PSScene",
+                                ),
+                            )
+                            if asset_info["assets"]:
+                                st.dataframe(pd.DataFrame([{
+                                    "Asset product": item["asset_type"],
+                                    "Status": item["status"],
+                                    "Activation supported": item["has_activation_link"],
+                                    "Download ready": item["download_ready"],
+                                } for item in asset_info["assets"]]), use_container_width=True, hide_index=True)
+                                st.caption("This checks what your Planet account can access. It does not activate or download paid imagery, and it does not consume download quota.")
+                            else:
+                                st.info("Planet returned no asset products for this scene.")
+                        except Exception as asset_error:
+                            st.error(f"Planet asset lookup failed: {type(asset_error).__name__}")
         with st.expander("NASA Earthdata / CMR satellite granules", expanded=bool(earthdata_tokens)):
             st.caption("Searches NASA's Common Metadata Repository for HLS Landsat or Sentinel-derived granules. This retrieves catalogue metadata; download access remains subject to NASA Earthdata permissions.")
             cmr_collection = st.selectbox("NASA HLS collection", ["HLSL30", "HLSS30"])
