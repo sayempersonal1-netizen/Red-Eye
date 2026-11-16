@@ -166,19 +166,21 @@ def render_command_centre(storage, assets, observations, scenes, queue_global_co
         window = time_col.selectbox("TIME WINDOW", ["24 hours", "7 days", "30 days", "90 days", "All"], index=2, key="re_cmd_window")
 
         filtered_assets = list(assets)
+        filtered_discoveries = list(discoveries)
         if selected_sector != "All sectors":
             filtered_assets = [x for x in filtered_assets if str(x.get("sector") or "Unclassified") == selected_sector]
         if query.strip():
             q = query.strip().lower()
             filtered_assets = [x for x in filtered_assets if q in " ".join(str(x.get(k) or "") for k in ("name", "location", "sector", "asset_type")).lower()]
+            filtered_discoveries = [x for x in filtered_discoveries if q in " ".join(str(x.get(k) or "") for k in ("name", "region", "category", "source")).lower()]
 
         map_items = [{
             "name": x.get("name"), "sector": x.get("sector"),
             "asset_type": x.get("asset_type"), "location": x.get("location"),
             "latitude": x.get("latitude"), "longitude": x.get("longitude"),
         } for x in filtered_assets]
-        if selected_sector == "All sectors" and not query.strip():
-            for item in discoveries[:900]:
+        if selected_sector == "All sectors":
+            for item in filtered_discoveries[:900]:
                 map_items.append({
                     "name": item.get("name"), "sector": item.get("category") or "Unclassified",
                     "asset_type": "Discovered entity", "location": item.get("region") or "Global discovery",
@@ -189,7 +191,7 @@ def render_command_centre(storage, assets, observations, scenes, queue_global_co
             figure.update_layout(height=490, legend={"font": {"size": 8}})
             st.plotly_chart(figure, use_container_width=True, config={"displayModeBar": True, "scrollZoom": False})
             st.caption(f"{len(filtered_assets):,} monitored assets shown" +
-                       (f" · up to {min(len(discoveries), 900):,} recent discovery points added" if len(map_items) > len(filtered_assets) else "") +
+                       (f" · {min(len(filtered_discoveries), 900):,} matching discovery points added" if len(map_items) > len(filtered_assets) else "") +
                        " · markers represent stored coordinates, not live tracking.")
         else:
             st.info("No locations match this filter. Clear the search or select another domain.")
