@@ -9,6 +9,7 @@ import numpy as np
 import streamlit as st
 
 from redeye_globe import build_globe_figure
+from redeye_command import render_command_centre
 
 import redeye_imagery as imagery
 import redeye_storage as storage
@@ -317,6 +318,10 @@ with st.sidebar:
     st.caption(f"{len(assets)} assets · {len(scenes)} scenes · {len(observations)} evidence records")
 
 if page == "Global overview":
+    render_command_centre(storage, assets, observations, scenes, queue_global_collection)
+    st.stop()
+
+if page == "Legacy overview":
     # Start due global collection in the background so provider timeouts never
     # hold the entire dashboard at its introductory header.
     try:
