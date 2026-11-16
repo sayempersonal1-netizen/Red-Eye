@@ -9,6 +9,7 @@ import numpy as np
 import streamlit as st
 
 from redeye_globe import build_globe_figure
+from redeye_command import render_command_centre
 
 import redeye_imagery as imagery
 import redeye_storage as storage
@@ -283,40 +284,50 @@ scenes = storage.list_scenes()
 with st.sidebar:
     st.markdown("## RED EYE")
     st.caption("GLOBAL INTELLIGENCE SYSTEM")
-    workspace_options = ["Overview", "Monitor", "Intelligence"]
+    navigation = {
+        "COMMAND CENTRE": "Global overview",
+        "DEEP INVESTIGATION": "Asset intelligence",
+        "DISCOVERY ENGINE": "Global discovery",
+        "SATELLITE INTELLIGENCE": "Satellite intelligence",
+        "IMAGE COMPARISON": "Image comparison",
+        "ASSET REGISTRY": "Asset registry",
+        "EVIDENCE & OBSERVATIONS": "Evidence & observations",
+        "CROSS-SOURCE INTELLIGENCE": "Cross-source data",
+        "PORTFOLIO INTELLIGENCE": "Portfolio intelligence",
+        "OIL INTELLIGENCE": "Oil market intelligence",
+        "INTELLIGENCE BRIEFINGS": "Intelligence reports",
+        "ALERT CENTRE": "Alert centre",
+        "TELEMETRY & SOURCES": "API & integrations",
+        "PLATFORM ROADMAP": "Platform roadmap",
+    }
     requested_workspace = st.session_state.pop("requested_workspace", None)
-    if requested_workspace in workspace_options:
-        st.session_state["workspace_nav"] = requested_workspace
-    workspace = st.radio(
-        "Workspace", workspace_options, index=0, key="workspace_nav",
-        format_func=lambda value: {"Overview": "Command Centre", "Monitor": "Monitoring", "Intelligence": "Intelligence"}.get(value, value),
+    requested_section = st.session_state.pop("requested_section", None)
+    requested_page = (
+        "Global overview" if requested_workspace == "Overview"
+        else requested_section if requested_workspace in {"Monitor", "Intelligence"}
+        else requested_workspace
+    )
+    if requested_page in navigation.values():
+        st.session_state["redeye_primary_nav"] = next(
+            label for label, target in navigation.items() if target == requested_page
+        )
+    if st.session_state.pop("show_platform_roadmap", False):
+        st.session_state["redeye_primary_nav"] = "PLATFORM ROADMAP"
+    selected_navigation = st.radio(
+        "OPERATIONS & INTELLIGENCE",
+        list(navigation.keys()),
+        key="redeye_primary_nav",
         label_visibility="collapsed",
     )
-    requested_section = st.session_state.pop("requested_section", None)
-    if workspace == "Overview":
-        page = "Global overview"
-    elif workspace == "Monitor":
-        monitor_options = ["Asset registry", "Asset intelligence", "Satellite intelligence", "Image comparison"]
-        if requested_section in monitor_options:
-            st.session_state["monitor_nav"] = requested_section
-        section = st.selectbox("Monitoring tools", monitor_options, key="monitor_nav", label_visibility="collapsed")
-        page = section
-    else:
-        intelligence_options = ["Global discovery", "Evidence & observations", "Cross-source data", "Portfolio intelligence", "Oil market intelligence", "Intelligence reports", "Alert centre", "API & integrations"]
-        if requested_section in intelligence_options:
-            st.session_state["intelligence_nav"] = requested_section
-        section = st.selectbox("Intelligence tools", intelligence_options, key="intelligence_nav", label_visibility="collapsed")
-        page = section
-    with st.expander("System roadmap"):
-        page_roadmap = st.button("View platform roadmap", use_container_width=True)
-        if page_roadmap:
-            st.session_state["show_platform_roadmap"] = True
-    if st.session_state.pop("show_platform_roadmap", False):
-        page = "Platform roadmap"
+    page = navigation[selected_navigation]
     st.divider()
     st.caption(f"{len(assets)} assets · {len(scenes)} scenes · {len(observations)} evidence records")
 
 if page == "Global overview":
+    render_command_centre(storage, assets, observations, scenes, queue_global_collection)
+    st.stop()
+
+if page == "Legacy overview":
     # Start due global collection in the background so provider timeouts never
     # hold the entire dashboard at its introductory header.
     try:

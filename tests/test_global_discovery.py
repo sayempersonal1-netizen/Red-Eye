@@ -62,8 +62,8 @@ class GlobalDiscoveryTests(unittest.TestCase):
             result = redeye_global.promote_osm_discoveries(limit=1)
         self.assertEqual(result["asset_ids"], ["candidate-1"])
         payload = add_asset.call_args.args[0]
-        self.assertEqual(payload["sector"], "Infrastructure & environment")
-        self.assertEqual(payload["asset_type"], "Mapped facility candidate")
+        self.assertEqual(payload["sector"], "Manufacturing & industry")
+        self.assertEqual(payload["asset_type"], "Factory")
 
     def test_skips_existing_target_at_same_name_and_location(self):
         discovery = {
