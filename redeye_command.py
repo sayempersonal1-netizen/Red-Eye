@@ -96,20 +96,21 @@ def render_command_centre(storage, assets, observations, scenes, queue_global_co
     </div>
     """, unsafe_allow_html=True)
 
-    # Collection is queued asynchronously; provider latency never blocks the screen.
-    collection_state = "NOT QUEUED"
-    try:
-        future = queue_global_collection(force=False)
-        collection_state = "COLLECTING" if not future.done() else "CYCLE FINISHED"
+    # The autonomous scheduler owns routine cycles. Do not start a new provider
+    # sweep on every Streamlit rerun; expose an explicit catch-up action instead.
+    last_cycle = _load(lambda: storage.get_global_scan_state("global_last_cycle", "Not started"), "Not started")
+    collection_state = f"LAST CYCLE · {last_cycle}"
+    future = st.session_state.get("re_cmd_forced_future")
+    if future is not None:
         if future.done():
             try:
                 result = future.result()
                 st.session_state["global_discovery_result"] = result
+                collection_state = "MANUAL CYCLE FINISHED"
             except Exception as exc:
-                st.session_state["global_collection_error"] = type(exc).__name__
-                collection_state = "COLLECTION ERROR"
-    except Exception as exc:
-        collection_state = f"QUEUE UNAVAILABLE · {type(exc).__name__}"
+                collection_state = f"MANUAL CYCLE ERROR · {type(exc).__name__}"
+        else:
+            collection_state = "MANUAL CYCLE RUNNING"
 
     c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("MONITORED ASSETS", f"{len(assets):,}")
@@ -242,8 +243,14 @@ def render_command_centre(storage, assets, observations, scenes, queue_global_co
             '</small></div>', unsafe_allow_html=True)
         st.markdown(
             '<div class="re-signal"><small>GLOBAL COLLECTION</small><strong>' +
-            _safe(collection_state) + '</strong><small>Asynchronous collection request</small></div>',
+            _safe(collection_state) + '</strong><small>Scheduler status from stored scan state</small></div>',
             unsafe_allow_html=True)
+        if st.button("RUN GLOBAL DISCOVERY NOW", use_container_width=True, key="re_cmd_run_discovery"):
+            try:
+                st.session_state["re_cmd_forced_future"] = queue_global_collection(force=True)
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Could not queue discovery cycle: {type(exc).__name__}")
         if worker.get("detail"):
             st.caption(str(worker.get("detail"))[:220])
 
