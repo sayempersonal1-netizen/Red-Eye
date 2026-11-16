@@ -300,7 +300,7 @@ def render_command_centre(storage, assets, observations, scenes, queue_global_co
     cols = st.columns(3)
     for index, (label, workspace, section, description) in enumerate(shortcuts):
         with cols[index % 3]:
-            with st.container(border=True):
+            with st.container():
                 st.markdown(f"**{label}**")
                 st.caption(description)
                 if st.button("OPEN WORKSPACE →", key=f"re_cmd_shortcut_{index}", use_container_width=True):
