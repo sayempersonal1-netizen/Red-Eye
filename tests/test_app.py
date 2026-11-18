@@ -2,9 +2,14 @@ from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
+from red_eye import core
 
-def test_app_starts_in_standby_without_provider_requests():
+
+def test_app_starts_in_standby_without_provider_requests(monkeypatch):
+    calls = []
+    monkeypatch.setattr(core.HTTP, "get", lambda *args, **kwargs: calls.append(args))
     app = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=20).run()
     assert not app.exception
+    assert calls == []
     assert any("Oil intelligence" in title.value for title in app.title)
     assert any("GO LIVE" in button.label for button in app.button)
