@@ -219,6 +219,30 @@ def _eia_series(api_key: str, series: str, metric: str) -> tuple[int, str]:
     return count, f"{count} daily observations"
 
 
+def _eia_weekly_series(api_key: str, route: str, series: str, metric: str, unit: str) -> tuple[int, str]:
+    url = f"https://api.eia.gov/v2/{route}/data/"
+    params = [
+        ("api_key", api_key), ("frequency", "weekly"), ("data[0]", "value"),
+        ("facets[series][]", series), ("sort[0][column]", "period"),
+        ("sort[0][direction]", "desc"), ("length", "90"),
+    ]
+    response = HTTP.get(url, params=params, timeout=(5, 18))
+    response.raise_for_status()
+    rows = response.json().get("response", {}).get("data", [])
+    count = 0
+    for row in rows:
+        try:
+            value = float(row["value"])
+            period = str(row["period"])
+            if value >= 0:
+                _record_observation(_SESSION_ID[0], _CYCLE[0], "EIA", metric, value, unit, period,
+                                    {"series": series, "route": route})
+                count += 1
+        except (KeyError, TypeError, ValueError):
+            continue
+    return count, f"{count} weekly observations"
+
+
 def _fred_series(api_key: str, series: str, metric: str) -> tuple[int, str]:
     response = HTTP.get(
         "https://api.stlouisfed.org/fred/series/observations",
@@ -285,6 +309,8 @@ def collect_cycle(session_id: str, cycle: int, secrets_obj: Any = None) -> None:
         jobs.extend([
             ("EIA", lambda: _eia_series(configured["EIA"], "RWTC", "WTI")),
             ("EIA", lambda: _eia_series(configured["EIA"], "RBRTE", "BRENT")),
+            ("EIA", lambda: _eia_weekly_series(configured["EIA"], "petroleum/stoc/wstk", "WCESTUS1", "US_CRUDE_STOCKS", "thousand barrels")),
+            ("EIA", lambda: _eia_weekly_series(configured["EIA"], "petroleum/sum/sndw", "WCRFPUS2", "US_CRUDE_PRODUCTION", "thousand barrels/day")),
         ])
     if configured["FRED"]:
         jobs.extend([
