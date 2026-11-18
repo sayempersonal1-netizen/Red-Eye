@@ -381,7 +381,7 @@ def _aisstream_sample(api_key: str, seconds: int = 8, max_messages: int = 500) -
                     ship_type = int(ship_type) if ship_type is not None else None
                 except (TypeError, ValueError):
                     ship_type = None
-                observed = meta.get("time_utc") or meta.get("Timestamp") or iso()
+                observed = meta.get("time_utc") or iso()
                 retrieved = iso()
                 with _DB_LOCK, connection() as conn:
                     conn.execute(
