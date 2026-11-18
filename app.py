@@ -100,6 +100,10 @@ storage.init_db()
 storage.seed_starter_assets()
 start_embedded_scheduler()
 
+# Appearance is a per-session preference and survives normal Streamlit reruns.
+with st.sidebar:
+    st.toggle("DAY MODE", key="redeye_day_mode", help="Switch RED EYE between its dark night interface and a bright day interface.")
+
 st.markdown("""
 <style>
 :root {
@@ -212,6 +216,46 @@ input,textarea,[data-baseweb="select"] > div,[data-baseweb="input"] > div {
 }
 </style>
 """, unsafe_allow_html=True)
+
+if st.session_state.get("redeye_day_mode", False):
+    st.markdown("""
+    <style>
+    :root {
+      color-scheme: light;
+      --re-bg: #f3f6fa; --re-surface: #ffffff; --re-surface-2: #edf2f7;
+      --re-surface-3: #e3eaf1; --re-line: #cbd5df; --re-line-soft: #dce4ec;
+      --re-text: #172331; --re-muted: #526273; --re-subtle: #718096;
+      --re-red: #c83d48; --re-red-soft: rgba(200,61,72,.10);
+    }
+    html, body, [data-testid="stAppViewContainer"], .stApp { background:var(--re-bg)!important; color:var(--re-text)!important; }
+    .stApp { background-image:radial-gradient(ellipse at 50% -18%,rgba(95,125,155,.10),transparent 52%)!important; }
+    [data-testid="stHeader"] { background:rgba(243,246,250,.94)!important; border-bottom:1px solid var(--re-line)!important; }
+    [data-testid="stSidebar"] { background:#e9eef4!important; border-right:1px solid #d2dce6!important; }
+    [data-testid="stSidebar"] * { color:#263546!important; }
+    h1,h2,h3,h4,h5,h6,p,li,label,[data-testid="stMarkdownContainer"],[data-testid="stCaptionContainer"] { color:var(--re-text)!important; }
+    [data-testid="stCaptionContainer"],.stCaption { color:var(--re-muted)!important; }
+    a { color:#a82e3a!important; }
+    [data-testid="stMetric"] { background:#fff!important; border:1px solid var(--re-line)!important; box-shadow:0 2px 8px rgba(25,45,65,.04)!important; }
+    [data-testid="stMetricLabel"],[data-testid="stMetricValue"],[data-testid="stMetricDelta"] { color:var(--re-text)!important; }
+    [data-testid="stVerticalBlockBorderWrapper"],[data-testid="stExpander"],[data-testid="stTabs"] [data-baseweb="tab-panel"] { background:#fff!important; border-color:var(--re-line)!important; }
+    [data-testid="stDataFrame"],[data-testid="stTable"] { background:#fff!important; }
+    [data-testid="stAlert"] { background:#fff!important; border:1px solid var(--re-line)!important; }
+    [data-testid="stAlert"] p { color:#263546!important; }
+    input,textarea,[data-baseweb="select"]>div,[data-baseweb="input"]>div { background:#fff!important; color:#172331!important; border-color:#bdc9d5!important; }
+    [data-baseweb="popover"],[data-baseweb="menu"],[role="listbox"] { background:#fff!important; border-color:var(--re-line)!important; }
+    [data-baseweb="menu"] *,[role="option"] { color:#172331!important; }
+    button[kind], [data-testid="stDownloadButton"] button { border-color:#bdc9d5!important; }
+    [data-testid="stMarkdownContainer"] code { background:#e8edf3!important; color:#9d2935!important; }
+    .re-command-hero { background:linear-gradient(110deg,#fff 0%,#edf3f8 68%,#f8eeee 100%)!important; border-color:#cbd7e2!important; box-shadow:0 4px 18px rgba(30,50,70,.06); }
+    .re-brand,.re-hero-right b { color:#172331!important; }
+    .re-sub,.re-hero-right,.re-section-kicker { color:#596d80!important; }
+    .re-signal { background:#fff!important; border-color:#d2dce6!important; }
+    .re-signal small { color:#607184!important; }
+    .re-signal strong { color:#172331!important; }
+    .re-chip { color:#40576d!important; border-color:#cbd5df!important; }
+    div[data-testid="stPlotlyChart"] { background:#fff!important; border-color:#d2dce6!important; }
+    </style>
+    """, unsafe_allow_html=True)
 
 SECTORS = [
     "Oil & energy", "Commercial & retail", "Maritime & shipping",
