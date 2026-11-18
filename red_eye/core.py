@@ -278,6 +278,33 @@ def _fred_series(api_key: str, series: str, metric: str) -> tuple[int, str]:
     return count, f"{count} observations"
 
 
+
+def _alphavantage_series(api_key: str, function: str, metric: str) -> tuple[int, str]:
+    response = HTTP.get(
+        "https://www.alphavantage.co/query",
+        params={"function": function, "interval": "daily", "apikey": api_key},
+        timeout=(5, 18),
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if any(key in payload for key in ("Error Message", "Note", "Information")):
+        raise ValueError("Alpha Vantage returned an API notice or error")
+    rows = payload.get("data", [])
+    count = 0
+    for row in rows:
+        try:
+            value = float(row["value"])
+            date = str(row["date"])
+            if value >= 0:
+                _record_observation(_SESSION_ID[0], _CYCLE[0], "Alpha Vantage", metric, value,
+                                    "USD/bbl", date, {"function": function, "interval": "daily"})
+                count += 1
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not count:
+        raise ValueError("No valid commodity observations returned")
+    return count, f"{count} daily observations"
+
 def _firms(api_key: str) -> tuple[int, str]:
     url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{api_key}/VIIRS_SNPP_NRT/world/1"
     response = HTTP.get(url, timeout=(8, 30))
@@ -317,6 +344,7 @@ def collect_cycle(session_id: str, cycle: int, secrets_obj: Any = None) -> None:
         "EIA": secret("EIA_API_KEY", secrets_obj),
         "FRED": secret("FRED_API_KEY", secrets_obj),
         "NASA FIRMS": secret("NASA_FIRMS_MAP_KEY", secrets_obj) or secret("FIRMS_MAP_KEY", secrets_obj) or secret("MAP_KEY", secrets_obj),
+        "Alpha Vantage": secret("ALPHAVANTAGE_API_KEY", secrets_obj) or secret("ALPHA_VANTAGE_API_KEY", secrets_obj),
     }
     jobs = []
     if configured["EIA"]:
@@ -330,6 +358,11 @@ def collect_cycle(session_id: str, cycle: int, secrets_obj: Any = None) -> None:
         jobs.extend([
             ("FRED", lambda: _fred_series(configured["FRED"], "DCOILWTICO", "WTI")),
             ("FRED", lambda: _fred_series(configured["FRED"], "DCOILBRENTEU", "BRENT")),
+        ])
+    elif configured["Alpha Vantage"] and not configured["EIA"]:
+        jobs.extend([
+            ("Alpha Vantage", lambda: _alphavantage_series(configured["Alpha Vantage"], "WTI", "WTI")),
+            ("Alpha Vantage", lambda: _alphavantage_series(configured["Alpha Vantage"], "BRENT", "BRENT")),
         ])
     if configured["NASA FIRMS"]:
         jobs.append(("NASA FIRMS", lambda: _firms(configured["NASA FIRMS"])))
@@ -389,7 +422,7 @@ def start_scheduler(secrets_obj: Any = None) -> None:
     with _SCHEDULER_LOCK:
         if _SCHEDULER_STARTED:
             return
-        names = ("EIA_API_KEY", "FRED_API_KEY", "NASA_FIRMS_MAP_KEY", "FIRMS_MAP_KEY", "MAP_KEY")
+        names = ("EIA_API_KEY", "FRED_API_KEY", "NASA_FIRMS_MAP_KEY", "FIRMS_MAP_KEY", "MAP_KEY", "ALPHAVANTAGE_API_KEY", "ALPHA_VANTAGE_API_KEY")
         _SECRET_VALUES = {name: secret(name, secrets_obj) for name in names}
         thread = threading.Thread(target=scheduler_loop, name="red-eye-live-collector", daemon=True)
         thread.start()
