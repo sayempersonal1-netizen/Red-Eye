@@ -186,34 +186,33 @@ st.markdown('<div class="eyebrow">Oil intelligence / Global operating picture</d
 st.title("Oil intelligence")
 st.markdown("Investigate crude markets, physical infrastructure and observed activity across the global oil system.")
 
-left, right = st.columns([1.35, 1])
-with left:
-    if active:
-        st.markdown(f'<span class="status"><span class="dot live"></span> COLLECTION SESSION ACTIVE</span>', unsafe_allow_html=True)
-    elif latest_session and latest_session.get("status") == "completed":
-        st.markdown('<span class="status"><span class="dot"></span> LAST SESSION COMPLETE</span>', unsafe_allow_html=True)
-    else:
-        st.markdown('<span class="status"><span class="dot"></span> STANDBY · NO LIVE DATA REQUESTED</span>', unsafe_allow_html=True)
-with right:
-    if not active:
-        if st.button("GO LIVE  ·  60 MIN", type="primary", use_container_width=True):
-            start_session()
-            st.rerun()
-    else:
-        st.button("GO LIVE  ·  SESSION RUNNING", disabled=True, use_container_width=True)
-
 @st.fragment(run_every="15s")
-def live_header():
+def live_controls():
     session = get_active_session()
+    last = get_latest_session()
+    left, right = st.columns([1.35, 1])
+    with left:
+        if session:
+            st.markdown('<span class="status"><span class="dot live"></span> COLLECTION SESSION ACTIVE</span>', unsafe_allow_html=True)
+        elif last and last.get("status") == "completed":
+            st.markdown('<span class="status"><span class="dot"></span> LAST SESSION COMPLETE</span>', unsafe_allow_html=True)
+        else:
+            st.markdown('<span class="status"><span class="dot"></span> STANDBY · NO LIVE DATA REQUESTED</span>', unsafe_allow_html=True)
+    with right:
+        if not session:
+            if st.button("GO LIVE  ·  60 MIN", type="primary", use_container_width=True):
+                start_session()
+                st.rerun()
+        else:
+            st.button("GO LIVE  ·  SESSION RUNNING", disabled=True, use_container_width=True)
     if not session:
         st.caption("Live figures are intentionally blank until you start a collection session. Historical records remain available in the history view.")
         return
     progress = session_progress(session)
-    completed = progress["completed"]
-    st.progress(min(completed / 12, 1.0), text=f"Collection cycle {min(completed,12)} of 12  ·  {fmt_time(progress['remaining'])} remaining")
+    st.progress(min(progress["completed"] / 12, 1.0), text=f"Collection cycle {min(progress['completed'],12)} of 12  ·  {fmt_time(progress['remaining'])} remaining")
     st.caption(f"Started {session['started_at'].replace('T',' ').replace('+00:00',' UTC')}  ·  Ends {session['ends_at'].replace('T',' ').replace('+00:00',' UTC')}  ·  Next scheduled check every 5 minutes")
 
-live_header()
+live_controls()
 
 tabs = st.tabs(["Global overview", "Crude markets", "Shipping", "Storage & infrastructure", "Intelligence", "History"])
 
