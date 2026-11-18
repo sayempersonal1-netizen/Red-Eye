@@ -38,10 +38,8 @@ def test_expired_session_is_completed(tmp_path, monkeypatch):
     core.init_db()
     session = core.start_session()
     old_end = core.iso(core.now_utc() - timedelta(seconds=1))
-    with core.db() as conn:
+    with core.connection() as conn:
         conn.execute("UPDATE live_sessions SET ends_at=? WHERE id=?", (old_end, session["id"]))
         conn.commit()
-    expired = core.get_active_session()
-    core.stop_expired_session(expired)
     assert core.get_active_session() is None
     assert core.get_latest_session()["status"] == "completed"
