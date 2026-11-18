@@ -28,7 +28,7 @@ def _valid_asset(asset):
     return lat, lon
 
 
-def build_globe_figure(assets, center_lat=18, center_lon=0):
+def build_globe_figure(assets, center_lat=18, center_lon=0, theme="dark"):
     """Build a compact globe; every valid asset remains individually represented."""
     groups = defaultdict(list)
     skipped = 0
@@ -64,6 +64,12 @@ def build_globe_figure(assets, center_lat=18, center_lon=0):
         ))
 
     valid_count = sum(len(items) for items in groups.values())
+    light = str(theme).lower() == "light"
+    land_color = "#e5ebf1" if light else "#24384a"
+    ocean_color = "#f5f8fb" if light else "#071b2d"
+    text_color = "#263747" if light else "#eaf2fa"
+    border_color = "#9aaebe" if light else "#456078"
+    country_color = "#b7c5d1" if light else "#3c5267"
     fig.update_layout(
         height=480,
         margin={"l": 0, "r": 0, "t": 4, "b": 4},
@@ -73,7 +79,7 @@ def build_globe_figure(assets, center_lat=18, center_lon=0):
         legend={
             "orientation": "h", "yanchor": "bottom", "y": 0,
             "xanchor": "center", "x": 0.5, "font": {"size": 9},
-            "bgcolor": "rgba(8,18,31,0.65)",
+            "bgcolor": "rgba(255,255,255,0.82)" if light else "rgba(8,18,31,0.65)",
             "itemsizing": "constant",
         },
         uirevision="redeye-globe-v2",
@@ -83,12 +89,12 @@ def build_globe_figure(assets, center_lat=18, center_lon=0):
                 "type": "orthographic", "scale": 0.98,
                 "rotation": {"lat": float(center_lat), "lon": float(center_lon), "roll": 0},
             },
-            "showland": True, "landcolor": "#24384a",
-            "showocean": True, "oceancolor": "#071b2d",
+            "showland": True, "landcolor": land_color,
+            "showocean": True, "oceancolor": ocean_color,
             "showlakes": False,
-            "showcoastlines": True, "coastlinecolor": "#68849a", "coastlinewidth": 0.45,
-            "showcountries": True, "countrycolor": "#3c5267", "countrywidth": 0.3,
-            "showframe": True, "framecolor": "#456078", "framewidth": 0.8,
+            "showcoastlines": True, "coastlinecolor": border_color, "coastlinewidth": 0.45,
+            "showcountries": True, "countrycolor": country_color, "countrywidth": 0.3,
+            "showframe": True, "framecolor": border_color, "framewidth": 0.8,
             "bgcolor": "rgba(0,0,0,0)",
             # 110 = simplified Natural Earth geometry; 50 is substantially heavier on phones.
             "resolution": 110,
