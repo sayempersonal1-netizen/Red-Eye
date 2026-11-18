@@ -187,7 +187,7 @@ def render_command_centre(storage, assets, observations, scenes, queue_global_co
                     "latitude": item.get("latitude"), "longitude": item.get("longitude"),
                 })
         if map_items:
-            figure = build_globe_figure(map_items)
+            figure = build_globe_figure(map_items, theme="light" if st.session_state.get("redeye_day_mode", False) else "dark")
             figure.update_layout(height=490, legend={"font": {"size": 8}})
             st.plotly_chart(figure, use_container_width=True, config={"displayModeBar": True, "scrollZoom": False})
             st.caption(f"{len(filtered_assets):,} monitored assets shown" +
