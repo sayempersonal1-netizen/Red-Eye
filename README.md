@@ -1,0 +1,70 @@
+# RED EYE — Oil Intelligence
+
+RED EYE is a multi-sector intelligence platform. This first rebuild establishes the Oil & Crude Oil workspace and its live collection foundation.
+
+## Run locally
+
+Requires Python 3.10 or newer.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+The app opens in standby. **It does not call data providers when the page loads.** Press **GO LIVE** to start a one-hour collection session. The server-side collector performs one immediate collection cycle and then checks providers every five minutes, for up to 12 cycles. Closing the browser tab does not stop the collector while the Streamlit server process remains alive.
+
+## Provider credentials
+
+Add only the providers you have configured. No API key values belong in source code or GitHub.
+
+Create `.streamlit/secrets.toml` locally, or add the same keys in the Streamlit app's Secrets settings:
+
+```toml
+EIA_API_KEY = "your-eia-key"
+FRED_API_KEY = "your-fred-key"
+NASA_FIRMS_MAP_KEY = "your-firms-map-key"
+```
+
+Supported in this build:
+- **EIA API v2** — daily Brent and WTI spot-price observations
+- **FRED API** — Brent and WTI observations as a fallback/additional source
+- **NASA FIRMS** — global VIIRS thermal/fire detections for the previous 24 hours
+
+The app reports provider errors and missing credentials. It never substitutes synthetic figures. NASA FIRMS detections are thermal observations, not verified oil-sector incidents.
+
+Recognized but not yet active in this release: AISstream, OpenWeather and Alpha Vantage. The UI identifies these as detected credentials with no enabled collector, rather than implying they are working.
+
+## Live-session behavior
+
+- Session duration: exactly 60 minutes, measured on the server in UTC.
+- Collection cadence: 5 minutes, 12 cycles total (first cycle starts immediately).
+- No provider requests are made simply by opening the app.
+- A provider's source timestamp is preserved; polling every five minutes does not imply its data is updated every five minutes.
+- The live workspace shows values from the active session only. Stored records are available in History.
+- Provider failures are recorded with a sanitized error category; secret values and request URLs are not shown.
+
+## Persistence and deployment limits
+
+The session clock and collection state are stored in SQLite, not browser session state. Set `RED_EYE_DB_PATH` to a durable mounted path for persistent deployment data.
+
+A process-local background worker can keep collecting while the browser is closed **as long as the Streamlit server process stays alive**. Streamlit hosting platforms may sleep, restart or replace app instances; local SQLite storage on ephemeral hosting is not durable. Therefore this build is suitable for a working first deployment and testing, but it is not yet a guaranteed always-on production collector. A separate persistent worker plus managed PostgreSQL/object storage is required for reliable operation through platform sleeps and restarts.
+
+## Current scope and explicit gaps
+
+Implemented: oil workspace shell, live session control, server-side 5-minute scheduler, EIA/FRED benchmark ingestion, NASA FIRMS thermal observation ingestion, source health, session-scoped metrics, historical observation table and CSV export, interactive orthographic globe, responsive dark UI.
+
+Not yet implemented: AIS vessel tracking, tanker cargo inference, global facility discovery, tank fill estimation, refinery/pipeline asset graph, trade flows, company ownership/financial profiles, cross-source entity resolution, AI-generated intelligence assessments, alerts/watchlists and report generation. Those capabilities must be built on verified source coverage; they are not represented by fake map markers or placeholder values.
+
+## Tests
+
+```bash
+pytest -q
+```
+
+## Design references
+
+The interface follows the attached UI Research Improver and Unslop guidance: product-specific information hierarchy, neutral graphite/ink surfaces, restrained red accent, meaningful source metadata, no decorative fake metrics, mobile-aware layout and reduced-motion support.
+
+Unslop-derived design guidance is adapted from Damir Sokolovsky's *Unslop*, CC BY 4.0. See https://heydamir.design/unslop.
