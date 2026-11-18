@@ -102,6 +102,9 @@ with st.sidebar:
     st.caption("Session length · 60 minutes")
     st.caption("Collection interval · 5 minutes")
 
+if not any(configured.get(name) for name in ("EIA","FRED","Alpha Vantage","NASA FIRMS","AISstream")):
+    st.warning("No enabled oil data-source credentials were detected. GO LIVE will start the session timer, but providers will return no live observations until a supported source is configured.")
+
 def fmt_time(seconds: int) -> str:
     seconds = max(0, int(seconds))
     return f"{seconds // 60:02d}:{seconds % 60:02d}"
