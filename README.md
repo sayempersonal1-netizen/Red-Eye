@@ -32,7 +32,7 @@ ALPHAVANTAGE_API_KEY = "your-alpha-vantage-key"
 Supported in this build:
 - **EIA API v2** — daily Brent and WTI spot-price observations
 - **FRED API** — Brent and WTI daily observations as an additional source
-- **Alpha Vantage** — daily Brent and WTI commodity series as a fallback when EIA and FRED are not configured
+- **Alpha Vantage** — daily Brent and WTI commodity series as a fallback when EIA and FRED are not configured; queried once per session to respect provider request quotas
 - **NASA FIRMS** — global VIIRS thermal/fire detections for the previous 24 hours
 - **AISstream** — bounded 8-second global WebSocket samples, capped at 500 received messages per collection cycle; position and available static vessel fields are stored
 
