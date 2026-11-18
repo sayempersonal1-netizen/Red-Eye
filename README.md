@@ -32,12 +32,13 @@ Supported in this build:
 - **FRED API** — Brent and WTI daily observations as an additional source
 - **Alpha Vantage** — daily Brent and WTI commodity series as a fallback when EIA and FRED are not configured
 - **NASA FIRMS** — global VIIRS thermal/fire detections for the previous 24 hours
+- **AISstream** — bounded 8-second global WebSocket samples, capped at 500 received messages per collection cycle; position and available static vessel fields are stored
 
 The app reports provider errors and missing credentials. It never substitutes synthetic figures. EIA also supplies weekly U.S. commercial crude stocks (WCESTUS1, excluding the Strategic Petroleum Reserve) and weekly U.S. crude production (WCRFPUS2). These are national aggregate series, not measurements of individual tanks or global output. NASA FIRMS detections are thermal observations, not verified oil-sector incidents.
 
-Provider documentation: [EIA API v2](https://www.eia.gov/opendata/documentation.php), [FRED API](https://fred.stlouisfed.org/docs/api/fred/), [Alpha Vantage commodity documentation](https://www.alphavantage.co/documentation/), [NASA FIRMS API](https://firms.modaps.eosdis.nasa.gov/api/).
+Provider documentation: [EIA API v2](https://www.eia.gov/opendata/documentation.php), [FRED API](https://fred.stlouisfed.org/docs/api/fred/), [Alpha Vantage commodity documentation](https://www.alphavantage.co/documentation/), [NASA FIRMS API](https://firms.modaps.eosdis.nasa.gov/api/), [AISstream documentation](https://www.aisstream.io/documentation/).
 
-Recognized but not yet active in this release: AISstream and OpenWeather. The UI identifies these as detected credentials with no enabled collector, rather than implying they are working.
+Recognized but not yet active in this release: OpenWeather. AISstream is sampled server-side over its documented WebSocket endpoint; the key is never sent to the browser. The sample is not a continuous global feed and AISstream provides no delivery SLA or durable replay.
 
 ## Live-session behavior
 
@@ -56,9 +57,9 @@ A process-local background worker can keep collecting while the browser is close
 
 ## Current scope and explicit gaps
 
-Implemented: oil workspace shell, live session control, server-side 5-minute scheduler, EIA/FRED benchmark ingestion, NASA FIRMS thermal observation ingestion, source health, session-scoped metrics, historical observation table and CSV export, interactive orthographic globe, responsive dark UI.
+Implemented: oil workspace shell, live session control, server-side 5-minute scheduler, EIA/FRED/Alpha Vantage benchmark ingestion, EIA weekly U.S. crude stocks and production, NASA FIRMS thermal observation ingestion, bounded AISstream vessel sampling, vessel position history and vessel profiles, source health, session-scoped metrics, historical observation table and CSV export, interactive orthographic globe, responsive dark UI.
 
-Not yet implemented: AIS vessel tracking, tanker cargo inference, global facility discovery, tank fill estimation, refinery/pipeline asset graph, trade flows, company ownership/financial profiles, cross-source entity resolution, AI-generated intelligence assessments, alerts/watchlists and report generation. Those capabilities must be built on verified source coverage; they are not represented by fake map markers or placeholder values.
+Not yet implemented: continuous vessel tracking and tanker cargo verification, global facility discovery, tank fill estimation, refinery/pipeline asset graph, trade flows, company ownership/financial profiles, cross-source entity resolution, AI-generated intelligence assessments, alerts/watchlists and report generation. Those capabilities must be built on verified source coverage; they are not represented by fake map markers or placeholder values.
 
 ## Tests
 
