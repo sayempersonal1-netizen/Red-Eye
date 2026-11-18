@@ -89,6 +89,7 @@ def init_db() -> None:
             metadata_json TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_obs_metric_time ON observations(metric, observed_at);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_obs_provider_metric_date ON observations(provider, metric, observed_at);
         CREATE INDEX IF NOT EXISTS idx_runs_session ON provider_runs(session_id, cycle_number);
         CREATE TABLE IF NOT EXISTS thermal_detections (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -104,6 +105,7 @@ def init_db() -> None:
             retrieved_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_thermal_session ON thermal_detections(session_id, acquired_at);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_thermal_unique ON thermal_detections(latitude, longitude, acquired_at, satellite, instrument);
         """)
         conn.commit()
 
@@ -180,7 +182,7 @@ def _record_observation(session_id: str, cycle: int, provider: str, metric: str,
                         unit: str, observed_at: str, metadata: dict[str, Any] | None = None) -> None:
     with _DB_LOCK, db() as conn:
         conn.execute(
-            "INSERT INTO observations(session_id,cycle_number,provider,metric,value,unit,observed_at,retrieved_at,metadata_json) VALUES(?,?,?,?,?,?,?,?,?)",
+            "INSERT OR IGNORE INTO observations(session_id,cycle_number,provider,metric,value,unit,observed_at,retrieved_at,metadata_json) VALUES(?,?,?,?,?,?,?,?,?)",
             (session_id, cycle, provider, metric, float(value), unit, observed_at, iso(),
              json.dumps(metadata or {}, ensure_ascii=False)[:4000]),
         )
@@ -271,7 +273,7 @@ def collect_cycle(session_id: str, cycle: int, secrets_obj: Any = None) -> None:
     configured = {
         "EIA": secret("EIA_API_KEY", secrets_obj),
         "FRED": secret("FRED_API_KEY", secrets_obj),
-        "NASA FIRMS": secret("NASA_FIRMS_MAP_KEY", secrets_obj) or secret("FIRMS_MAP_KEY", secrets_obj),
+        "NASA FIRMS": secret("NASA_FIRMS_MAP_KEY", secrets_obj) or secret("FIRMS_MAP_KEY", secrets_obj) or secret("MAP_KEY", secrets_obj),
     }
     jobs = []
     if configured["EIA"]:
@@ -342,7 +344,7 @@ def start_scheduler(secrets_obj: Any = None) -> None:
     with _SCHEDULER_LOCK:
         if _SCHEDULER_STARTED:
             return
-        names = ("EIA_API_KEY", "FRED_API_KEY", "NASA_FIRMS_MAP_KEY", "FIRMS_MAP_KEY")
+        names = ("EIA_API_KEY", "FRED_API_KEY", "NASA_FIRMS_MAP_KEY", "FIRMS_MAP_KEY", "MAP_KEY")
         _SECRET_VALUES = {name: secret(name, secrets_obj) for name in names}
         thread = threading.Thread(target=scheduler_loop, name="red-eye-live-collector", daemon=True)
         thread.start()
@@ -402,7 +404,7 @@ def credentials_status(secrets_obj: Any = None) -> dict[str, bool]:
     return {
         "EIA": bool(secret("EIA_API_KEY", secrets_obj)),
         "FRED": bool(secret("FRED_API_KEY", secrets_obj)),
-        "NASA FIRMS": bool(secret("NASA_FIRMS_MAP_KEY", secrets_obj) or secret("FIRMS_MAP_KEY", secrets_obj)),
+        "NASA FIRMS": bool(secret("NASA_FIRMS_MAP_KEY", secrets_obj) or secret("FIRMS_MAP_KEY", secrets_obj) or secret("MAP_KEY", secrets_obj)),
         "Alpha Vantage": bool(secret("ALPHAVANTAGE_API_KEY", secrets_obj) or secret("ALPHA_VANTAGE_API_KEY", secrets_obj)),
         "AISstream": bool(secret("AISSTREAM_API_KEY", secrets_obj)),
         "OpenWeather": bool(secret("OPENWEATHER_API_KEY", secrets_obj)),
