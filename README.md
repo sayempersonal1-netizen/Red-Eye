@@ -25,6 +25,8 @@ Create `.streamlit/secrets.toml` locally, or add the same keys in the Streamlit 
 EIA_API_KEY = "your-eia-key"
 FRED_API_KEY = "your-fred-key"
 NASA_FIRMS_MAP_KEY = "your-firms-map-key"
+AISSTREAM_API_KEY = "your-aisstream-key"
+ALPHAVANTAGE_API_KEY = "your-alpha-vantage-key"
 ```
 
 Supported in this build:
