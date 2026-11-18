@@ -10,7 +10,7 @@ import streamlit as st
 from red_eye.core import (
     credentials_status, get_active_session, get_latest_session, init_db, latest_value,
     observations, provider_runs, session_progress, start_scheduler, start_session,
-    thermal_detections,
+    thermal_detections, vessel_positions,
 )
 
 st.set_page_config(
@@ -128,8 +128,8 @@ def metric_row(session_id: str | None):
 
 def render_globe(session_id: str | None):
     points = thermal_detections(session_id=session_id, limit=5000) if session_id else []
+    vessels = vessel_positions(session_id=session_id, limit=3000) if session_id else []
     fig = go.Figure()
-    rows = points
     if points:
         df = pd.DataFrame(points)
         fig.add_trace(go.Scattergeo(
@@ -138,9 +138,29 @@ def render_globe(session_id: str | None):
                         opacity=.78, sizemode="area", sizeref=max(float(df["frp"].max()),1)/36,
                         line=dict(width=.3,color="#f4c6a4")),
             customdata=df[["confidence","frp","acquired_at","satellite"]].fillna("").values,
-            hovertemplate="<b>Thermal detection</b><br>%{lat:.3f}, %{lon:.3f}<br>Confidence: %{customdata[0]}<br>FRP: %{customdata[1]} MW<br>Acquired: %{customdata[2]}<br>Satellite: %{customdata[3]}<extra></extra>",
-            name="Thermal detections",
+            hovertemplate="<b>NASA FIRMS thermal observation</b><br>%{lat:.3f}, %{lon:.3f}<br>Confidence: %{customdata[0]}<br>FRP: %{customdata[1]} MW<br>Acquired: %{customdata[2]}<br>Satellite: %{customdata[3]}<extra></extra>",
+            name="NASA FIRMS thermal detections",
         ))
+    if vessels:
+        latest = pd.DataFrame(vessels).sort_values("retrieved_at").drop_duplicates("mmsi", keep="last")
+        tankers = latest[latest["ship_type"].between(80,89, inclusive="both")] if "ship_type" in latest else latest.iloc[0:0]
+        other = latest.drop(tankers.index)
+        if not other.empty:
+            fig.add_trace(go.Scattergeo(
+                lon=other["longitude"],lat=other["latitude"],mode="markers",
+                marker=dict(size=5,color="#70b9c8",opacity=.8,line=dict(width=.4,color="#d5edf1")),
+                customdata=other[["mmsi","ship_name","sog","destination"]].fillna("").values,
+                hovertemplate="<b>Vessel</b><br>%{customdata[1]} · MMSI %{customdata[0]}<br>%{lat:.3f}, %{lon:.3f}<br>Speed: %{customdata[2]} kn<br>Destination: %{customdata[3]}<extra></extra>",
+                name="AISstream vessels",
+            ))
+        if not tankers.empty:
+            fig.add_trace(go.Scattergeo(
+                lon=tankers["longitude"],lat=tankers["latitude"],mode="markers",
+                marker=dict(size=7,color="#df554e",opacity=.9,line=dict(width=.5,color="#f3c3bf")),
+                customdata=tankers[["mmsi","ship_name","sog","destination"]].fillna("").values,
+                hovertemplate="<b>Possible tanker · AIS type 80–89</b><br>%{customdata[1]} · MMSI %{customdata[0]}<br>%{lat:.3f}, %{lon:.3f}<br>Speed: %{customdata[2]} kn<br>Destination: %{customdata[3]}<extra></extra>",
+                name="AIS type 80–89",
+            ))
     fig.update_layout(
         height=520, margin=dict(l=0,r=0,t=4,b=0), paper_bgcolor="#11161d", plot_bgcolor="#11161d",
         font=dict(family="IBM Plex Sans",color="#a9b5c0",size=11),
@@ -154,7 +174,7 @@ def render_globe(session_id: str | None):
         ),
         legend=dict(orientation="h",y=1.02,x=0.02),
     )
-    return fig, len(points), rows
+    return fig, len(points) + len(vessels), points, vessels
 
 def source_freshness(session_id: str | None):
     if not session_id:
@@ -217,7 +237,7 @@ with tabs[0]:
     successful = sum(1 for r in runs if r["status"] == "success")
     st.markdown("#### Global observation globe")
     st.caption("Rotate and inspect the Earth. Thermal detections are satellite fire/heat observations, not proof of an oil facility incident.")
-    globe, npoints, globe_rows = render_globe(sid)
+    globe, npoints, globe_rows, vessel_rows = render_globe(sid)
     selected = st.plotly_chart(globe, use_container_width=True, key="oil-observation-globe",
                                config={"displayModeBar": True, "scrollZoom": True},
                                on_select="rerun", selection_mode="points",
@@ -226,7 +246,9 @@ with tabs[0]:
         chosen = selected["selection"]["points"]
         if chosen:
             index = int(chosen[0]["point_index"])
-            if 0 <= index < len(globe_rows):
+            curve = int(chosen[0]["curve_number"])
+            layer_name = globe.data[curve].name if curve < len(globe.data) else ""
+            if layer_name == "NASA FIRMS thermal detections" and 0 <= index < len(globe_rows):
                 record = globe_rows[index]
                 st.markdown("**Selected thermal observation**")
                 detail_cols = st.columns(4)
@@ -235,6 +257,8 @@ with tabs[0]:
                 detail_cols[2].metric("FRP", f"{record['frp'] or 0:.2f} MW")
                 detail_cols[3].metric("Confidence", str(record['confidence'] or "Unknown"))
                 st.caption(f"Acquired {record['acquired_at']} · {record['satellite'] or 'Satellite unknown'} · This is a thermal detection, not a confirmed oil incident")
+            elif layer_name in ("AISstream vessels", "AIS type 80–89"):
+                st.caption("Select a vessel in the Shipping tab for its latest received identity, position and voyage fields")
     except (KeyError, IndexError, TypeError, ValueError):
         pass
     if sid and npoints:
