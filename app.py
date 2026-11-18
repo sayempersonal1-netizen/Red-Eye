@@ -80,7 +80,11 @@ div[data-testid="stAlert"] { border-radius:9px; }
 """, unsafe_allow_html=True)
 
 init_db()
-start_scheduler(st.secrets)
+try:
+    APP_SECRETS = st.secrets
+except Exception:
+    APP_SECRETS = {}
+start_scheduler(APP_SECRETS)
 
 with st.sidebar:
     st.markdown('<div class="brand">RED<span> / </span>EYE</div>', unsafe_allow_html=True)
@@ -91,7 +95,7 @@ with st.sidebar:
     st.caption("Commercial · Economic · Materials — planned")
     st.markdown("---")
     st.markdown('<div class="eyebrow">Collection sources</div>', unsafe_allow_html=True)
-    configured = credentials_status(st.secrets)
+    configured = credentials_status(APP_SECRETS)
     for provider, ready in configured.items():
         mark = "●" if ready else "○"
         state = "Configured" if ready else "Not configured"
