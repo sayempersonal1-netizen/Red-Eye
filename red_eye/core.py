@@ -114,6 +114,26 @@ def init_db() -> None:
             retrieved_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_thermal_session ON thermal_detections(session_id, acquired_at);
+        CREATE TABLE IF NOT EXISTS vessel_positions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            cycle_number INTEGER NOT NULL,
+            mmsi TEXT NOT NULL,
+            ship_name TEXT,
+            ship_type INTEGER,
+            imo TEXT,
+            call_sign TEXT,
+            destination TEXT,
+            latitude REAL NOT NULL,
+            longitude REAL NOT NULL,
+            sog REAL,
+            cog REAL,
+            heading REAL,
+            observed_at TEXT NOT NULL,
+            retrieved_at TEXT NOT NULL,
+            metadata_json TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_vessel_session_time ON vessel_positions(session_id, observed_at);
         """)
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version < 1:
@@ -121,6 +141,7 @@ def init_db() -> None:
             conn.execute("DROP INDEX IF EXISTS idx_thermal_unique")
             conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_obs_provider_metric_date ON observations(provider, metric, observed_at, session_id)")
             conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_thermal_unique ON thermal_detections(latitude, longitude, acquired_at, satellite, instrument, session_id)")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_vessel_unique ON vessel_positions(session_id, mmsi, observed_at)")
             conn.execute("PRAGMA user_version=1")
         conn.commit()
 
@@ -305,6 +326,81 @@ def _alphavantage_series(api_key: str, function: str, metric: str) -> tuple[int,
         raise ValueError("No valid commodity observations returned")
     return count, f"{count} daily observations"
 
+
+def _aisstream_sample(api_key: str, seconds: int = 8, max_messages: int = 500) -> tuple[int, str]:
+    from websockets.sync.client import connect
+
+    subscription = {
+        "APIKey": api_key,
+        "BoundingBoxes": [[[-90, -180], [90, 180]]],
+        "FilterMessageTypes": ["PositionReport", "ShipStaticData"],
+    }
+    received = 0
+    stored = 0
+    deadline = time.monotonic() + seconds
+    with connect(
+        "wss://stream.aisstream.io/v0/stream",
+        compression="deflate",
+        open_timeout=5,
+        close_timeout=2,
+        max_size=2_000_000,
+    ) as ws:
+        ws.send(json.dumps(subscription))
+        while time.monotonic() < deadline and received < max_messages:
+            try:
+                raw = ws.recv(timeout=min(1.0, max(0.1, deadline - time.monotonic())))
+            except TimeoutError:
+                continue
+            if raw is None:
+                continue
+            received += 1
+            try:
+                event = json.loads(raw)
+                kind = event.get("MessageType")
+                if kind not in ("PositionReport", "ExtendedClassBPositionReport", "StandardClassBPositionReport", "ShipStaticData"):
+                    continue
+                meta = event.get("MetaData") or {}
+                message = event.get("Message") or {}
+                detail = message.get(kind) or {}
+                mmsi = str(meta.get("MMSI") or detail.get("UserID") or detail.get("MMSI") or "").strip()
+                if not mmsi:
+                    continue
+                lat = meta.get("Latitude", detail.get("Latitude"))
+                lon = meta.get("Longitude", detail.get("Longitude"))
+                if lat is None or lon is None:
+                    continue
+                lat, lon = float(lat), float(lon)
+                if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                    continue
+                static = message.get("ShipStaticData") or {}
+                position = message.get("PositionReport") or message.get("ExtendedClassBPositionReport") or message.get("StandardClassBPositionReport") or detail
+                name = meta.get("ShipName") or static.get("Name")
+                ship_type = static.get("Type")
+                try:
+                    ship_type = int(ship_type) if ship_type is not None else None
+                except (TypeError, ValueError):
+                    ship_type = None
+                observed = meta.get("time_utc") or meta.get("Timestamp") or iso()
+                retrieved = iso()
+                with _DB_LOCK, connection() as conn:
+                    conn.execute(
+                        """INSERT OR IGNORE INTO vessel_positions
+                        (session_id,cycle_number,mmsi,ship_name,ship_type,imo,call_sign,destination,
+                         latitude,longitude,sog,cog,heading,observed_at,retrieved_at,metadata_json)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                        (_SESSION_ID[0], _CYCLE[0], mmsi, name, ship_type,
+                         str(static.get("ImoNumber") or static.get("IMO") or "") or None,
+                         static.get("CallSign"), static.get("Destination"),
+                         lat, lon, position.get("Sog"), position.get("Cog"),
+                         position.get("TrueHeading"), str(observed), retrieved,
+                         json.dumps({"message_type": kind, "meta": meta, "static": static}, ensure_ascii=False)[:4000]),
+                    )
+                    conn.commit()
+                    stored += 1
+            except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+                continue
+    return stored, f"{stored} vessel position/static observations from an {seconds}-second global sample; cargo is not verified"
+
 def _firms(api_key: str) -> tuple[int, str]:
     url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{api_key}/VIIRS_SNPP_NRT/world/1"
     response = HTTP.get(url, timeout=(8, 30))
@@ -366,6 +462,8 @@ def collect_cycle(session_id: str, cycle: int, secrets_obj: Any = None) -> None:
         ])
     if configured["NASA FIRMS"]:
         jobs.append(("NASA FIRMS", lambda: _firms(configured["NASA FIRMS"])))
+    if secret("AISSTREAM_API_KEY", secrets_obj):
+        jobs.append(("AISstream", lambda: _aisstream_sample(secret("AISSTREAM_API_KEY", secrets_obj))))
 
     if not jobs:
         _record_run(session_id, cycle, "Provider configuration", "not_configured", iso(),
@@ -422,7 +520,7 @@ def start_scheduler(secrets_obj: Any = None) -> None:
     with _SCHEDULER_LOCK:
         if _SCHEDULER_STARTED:
             return
-        names = ("EIA_API_KEY", "FRED_API_KEY", "NASA_FIRMS_MAP_KEY", "FIRMS_MAP_KEY", "MAP_KEY", "ALPHAVANTAGE_API_KEY", "ALPHA_VANTAGE_API_KEY")
+        names = ("EIA_API_KEY", "FRED_API_KEY", "NASA_FIRMS_MAP_KEY", "FIRMS_MAP_KEY", "MAP_KEY", "ALPHAVANTAGE_API_KEY", "ALPHA_VANTAGE_API_KEY", "AISSTREAM_API_KEY")
         _SECRET_VALUES = {name: secret(name, secrets_obj) for name in names}
         thread = threading.Thread(target=scheduler_loop, name="red-eye-live-collector", daemon=True)
         thread.start()
@@ -457,6 +555,23 @@ def thermal_detections(limit: int = 12000, session_id: str | None = None) -> lis
             rows = conn.execute("SELECT * FROM thermal_detections WHERE session_id=? ORDER BY acquired_at DESC LIMIT ?", (session_id, limit)).fetchall()
         else:
             rows = conn.execute("SELECT * FROM thermal_detections ORDER BY acquired_at DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(row) for row in rows]
+
+
+
+def vessel_positions(session_id: str | None = None, limit: int = 5000) -> list[dict[str, Any]]:
+    init_db()
+    with connection() as conn:
+        if session_id:
+            rows = conn.execute(
+                "SELECT * FROM vessel_positions WHERE session_id=? ORDER BY observed_at DESC, id DESC LIMIT ?",
+                (session_id, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM vessel_positions ORDER BY observed_at DESC, id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
     return [dict(row) for row in rows]
 
 
