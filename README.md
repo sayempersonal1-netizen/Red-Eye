@@ -29,12 +29,15 @@ NASA_FIRMS_MAP_KEY = "your-firms-map-key"
 
 Supported in this build:
 - **EIA API v2** — daily Brent and WTI spot-price observations
-- **FRED API** — Brent and WTI observations as a fallback/additional source
+- **FRED API** — Brent and WTI daily observations as an additional source
+- **Alpha Vantage** — daily Brent and WTI commodity series as a fallback when EIA and FRED are not configured
 - **NASA FIRMS** — global VIIRS thermal/fire detections for the previous 24 hours
 
-The app reports provider errors and missing credentials. It never substitutes synthetic figures. NASA FIRMS detections are thermal observations, not verified oil-sector incidents.
+The app reports provider errors and missing credentials. It never substitutes synthetic figures. EIA also supplies weekly U.S. commercial crude stocks (WCESTUS1, excluding the Strategic Petroleum Reserve) and weekly U.S. crude production (WCRFPUS2). These are national aggregate series, not measurements of individual tanks or global output. NASA FIRMS detections are thermal observations, not verified oil-sector incidents.
 
-Recognized but not yet active in this release: AISstream, OpenWeather and Alpha Vantage. The UI identifies these as detected credentials with no enabled collector, rather than implying they are working.
+Provider documentation: [EIA API v2](https://www.eia.gov/opendata/documentation.php), [FRED API](https://fred.stlouisfed.org/docs/api/fred/), [Alpha Vantage commodity documentation](https://www.alphavantage.co/documentation/), [NASA FIRMS API](https://firms.modaps.eosdis.nasa.gov/api/).
+
+Recognized but not yet active in this release: AISstream and OpenWeather. The UI identifies these as detected credentials with no enabled collector, rather than implying they are working.
 
 ## Live-session behavior
 
