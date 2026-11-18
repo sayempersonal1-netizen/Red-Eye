@@ -89,7 +89,8 @@ def init_db() -> None:
             metadata_json TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_obs_metric_time ON observations(metric, observed_at);
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_obs_provider_metric_date ON observations(provider, metric, observed_at);
+        DROP INDEX IF EXISTS idx_obs_provider_metric_date;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_obs_provider_metric_date ON observations(provider, metric, observed_at, session_id);
         CREATE INDEX IF NOT EXISTS idx_runs_session ON provider_runs(session_id, cycle_number);
         CREATE TABLE IF NOT EXISTS thermal_detections (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -105,7 +106,8 @@ def init_db() -> None:
             retrieved_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_thermal_session ON thermal_detections(session_id, acquired_at);
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_thermal_unique ON thermal_detections(latitude, longitude, acquired_at, satellite, instrument);
+        DROP INDEX IF EXISTS idx_thermal_unique;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_thermal_unique ON thermal_detections(latitude, longitude, acquired_at, satellite, instrument, session_id);
         """)
         conn.commit()
 
@@ -251,7 +253,7 @@ def _firms(api_key: str) -> tuple[int, str]:
                 frp = float(row.get("frp") or 0)
                 acquired = f"{row.get('acq_date', '')}T{str(row.get('acq_time', '0000')).zfill(4)[:2]}:{str(row.get('acq_time', '0000')).zfill(4)[2:]}:00Z"
                 conn.execute(
-                    """INSERT INTO thermal_detections
+                    """INSERT OR IGNORE INTO thermal_detections
                     (session_id,cycle_number,latitude,longitude,confidence,frp,acquired_at,satellite,instrument,retrieved_at)
                     VALUES(?,?,?,?,?,?,?,?,?,?)""",
                     (_SESSION_ID[0], _CYCLE[0], lat, lon, row.get("confidence"), frp, acquired,
