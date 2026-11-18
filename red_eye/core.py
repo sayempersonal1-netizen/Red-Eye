@@ -89,8 +89,6 @@ def init_db() -> None:
             metadata_json TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_obs_metric_time ON observations(metric, observed_at);
-        DROP INDEX IF EXISTS idx_obs_provider_metric_date;
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_obs_provider_metric_date ON observations(provider, metric, observed_at, session_id);
         CREATE INDEX IF NOT EXISTS idx_runs_session ON provider_runs(session_id, cycle_number);
         CREATE TABLE IF NOT EXISTS thermal_detections (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,9 +104,14 @@ def init_db() -> None:
             retrieved_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_thermal_session ON thermal_detections(session_id, acquired_at);
-        DROP INDEX IF EXISTS idx_thermal_unique;
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_thermal_unique ON thermal_detections(latitude, longitude, acquired_at, satellite, instrument, session_id);
         """)
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version < 1:
+            conn.execute("DROP INDEX IF EXISTS idx_obs_provider_metric_date")
+            conn.execute("DROP INDEX IF EXISTS idx_thermal_unique")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_obs_provider_metric_date ON observations(provider, metric, observed_at, session_id)")
+            conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_thermal_unique ON thermal_detections(latitude, longitude, acquired_at, satellite, instrument, session_id)")
+            conn.execute("PRAGMA user_version=1")
         conn.commit()
 
 
