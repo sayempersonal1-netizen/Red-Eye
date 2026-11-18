@@ -262,7 +262,7 @@ with tabs[0]:
     except (KeyError, IndexError, TypeError, ValueError):
         pass
     if sid and npoints:
-        st.caption(f"{npoints:,} NASA FIRMS thermal observations in this session · not confirmed oil-sector events")
+        st.caption(f"{len(globe_rows):,} NASA FIRMS thermal observations · {len(vessel_rows):,} AIS position/static messages in this session")
     elif sid:
         st.info("No thermal observations have been returned in this session yet. Check the NASA FIRMS source status below.")
     else:
@@ -316,9 +316,70 @@ with tabs[1]:
 
 with tabs[2]:
     st.markdown("#### Tankers & shipping")
-    st.info("AISstream credentials can be detected, but vessel collection is not yet enabled in this first build. No vessel positions, cargoes, routes or ETAs are fabricated.")
-    st.markdown("Planned asset-level records: vessel identity and IMO, flag, observed position, timestamp, destination, ETA, route history and cargo evidence. Cargo fields will remain unknown unless a source supports them.")
-    st.caption("AISstream: " + ("credential detected" if configured["AISstream"] else "not configured"))
+    session = get_active_session()
+    sid = session["id"] if session else None
+    if not sid:
+        st.info("Vessel positions remain blank until GO LIVE.")
+    else:
+        vessel_records = vessel_positions(session_id=sid, limit=3000)
+        if vessel_records:
+            vessel_df = pd.DataFrame(vessel_records).sort_values("retrieved_at")
+            latest_vessels = vessel_df.drop_duplicates("mmsi", keep="last").copy()
+            latest_vessels["vessel_class"] = latest_vessels["ship_type"].apply(
+                lambda value: "Tanker (AIS 80–89)" if pd.notna(value) and 80 <= int(value) <= 89
+                else ("Not reported" if pd.isna(value) else "Other AIS type")
+            )
+            tanker_count = int(latest_vessels["vessel_class"].eq("Tanker (AIS 80–89)").sum())
+            summary = st.columns(3)
+            summary[0].metric("Unique MMSIs observed", f"{len(latest_vessels):,}")
+            summary[1].metric("AIS-classified tankers", f"{tanker_count:,}")
+            summary[2].metric("Position messages stored", f"{len(vessel_records):,}")
+            st.caption("AIS type codes 80–89 identify tanker vessel categories. A missing type is not assumed to be a tanker.")
+            vessel_fig = go.Figure()
+            for label, subset, color in (
+                ("AIS-classified tankers", latest_vessels[latest_vessels["vessel_class"]=="Tanker (AIS 80–89)"], "#df554e"),
+                ("Other / unknown AIS types", latest_vessels[latest_vessels["vessel_class"]!="Tanker (AIS 80–89)"], "#70b9c8"),
+            ):
+                if not subset.empty:
+                    vessel_fig.add_trace(go.Scattergeo(
+                        lon=subset["longitude"],lat=subset["latitude"],mode="markers",
+                        marker=dict(size=6,color=color,opacity=.85),
+                        customdata=subset[["mmsi","ship_name","sog","destination"]].fillna("").values,
+                        hovertemplate="<b>"+label+"</b><br>%{customdata[1]}<br>MMSI %{customdata[0]}<br>%{lat:.3f}, %{lon:.3f}<br>Speed %{customdata[2]} kn<br>Destination %{customdata[3]}<extra></extra>",
+                        name=label,
+                    ))
+            vessel_fig.update_layout(height=430,margin=dict(l=0,r=0,t=8,b=0),paper_bgcolor="#11161d",plot_bgcolor="#11161d",
+                font=dict(color="#a9b5c0",size=11),geo=dict(projection=dict(type="orthographic"),
+                showland=True,landcolor="#27323b",showocean=True,oceancolor="#0b1721",showcoastlines=True,
+                coastlinecolor="#61717d",showcountries=True,countrycolor="#3d4a55",bgcolor="#11161d"),
+                legend=dict(orientation="h",y=1.02,x=0))
+            st.plotly_chart(vessel_fig,use_container_width=True,alt="AISstream vessel positions on an interactive globe")
+            display = latest_vessels[["ship_name","mmsi","vessel_class","ship_type","latitude","longitude","sog","cog","destination","observed_at"]].copy()
+            display.columns = ["Vessel","MMSI","AIS classification","AIS type","Latitude","Longitude","Speed kn","Course °","Destination","Observed at"]
+            st.dataframe(display,hide_index=True,use_container_width=True)
+            choices = latest_vessels["mmsi"].astype(str).tolist()
+            names = {str(row["mmsi"]): (str(row["ship_name"]).strip() if pd.notna(row["ship_name"]) and str(row["ship_name"]).strip() else "Name not received") for _,row in latest_vessels.iterrows()}
+            selected_mmsi = st.selectbox("Inspect vessel",choices,format_func=lambda value:f"{names[value]} · {value}")
+            profile = latest_vessels[latest_vessels["mmsi"].astype(str)==selected_mmsi].iloc[-1]
+            st.markdown("#### Vessel profile")
+            p1,p2,p3,p4 = st.columns(4)
+            p1.metric("Name",names[selected_mmsi])
+            p2.metric("MMSI",selected_mmsi)
+            p3.metric("AIS type",str(profile["ship_type"]) if pd.notna(profile["ship_type"]) else "Not reported")
+            p4.metric("Classification",str(profile["vessel_class"]))
+            p5,p6,p7,p8 = st.columns(4)
+            p5.metric("Latitude",f"{profile['latitude']:.4f}")
+            p6.metric("Longitude",f"{profile['longitude']:.4f}")
+            p7.metric("Speed",f"{profile['sog']:.1f} kn" if pd.notna(profile["sog"]) else "—")
+            p8.metric("Course",f"{profile['cog']:.1f}°" if pd.notna(profile["cog"]) else "—")
+            st.caption(f"Destination: {profile['destination'] if pd.notna(profile['destination']) and profile['destination'] else 'Not reported'} · IMO: {profile['imo'] if pd.notna(profile['imo']) and profile['imo'] else 'Not reported'} · Call sign: {profile['call_sign'] if pd.notna(profile['call_sign']) and profile['call_sign'] else 'Not reported'}")
+            st.caption(f"Last received {profile['retrieved_at']} UTC · observation time {profile['observed_at']}")
+            st.info("Cargo, load quantity, ETA and port-call intent are not provided by this position record. RED EYE does not infer them from the vessel's location.")
+        elif configured["AISstream"]:
+            st.info("No AIS position messages have been received in this session yet. Check the AISstream result under Intelligence.")
+        else:
+            st.warning("AISstream is not configured. Add AISSTREAM_API_KEY in Streamlit secrets to enable vessel collection.")
+    st.caption("Sampling design: one bounded 8-second global WebSocket sample per 5-minute collection cycle, capped at 500 messages. AIS is event-driven and coverage is not complete or continuous; missed messages are not replayed by AISstream.")
 
 with tabs[3]:
     st.markdown("#### Storage, terminals and infrastructure")
