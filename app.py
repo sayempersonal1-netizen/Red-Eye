@@ -1,0 +1,319 @@
+from __future__ import annotations
+
+import math
+from datetime import datetime, timezone
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from red_eye.core import (
+    credentials_status, get_active_session, get_latest_session, init_db, latest_value,
+    observations, provider_runs, session_progress, start_scheduler, start_session,
+    thermal_detections,
+)
+
+st.set_page_config(
+    page_title="RED EYE — Oil Intelligence",
+    page_icon="R",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# Direction: a precise, investigative operations room for analysts tracking physical oil flows.
+# World: night-shift instruments, shipping lanes, industrial infrastructure and satellite observation.
+# Signature: every figure carries its source and observation time; unknown stays unknown.
+st.markdown("""
+<style>
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+:root { color-scheme: dark; --bg:#090c10; --panel:#11161d; --raised:#171e27; --line:#27313c; --text:#edf1f5; --muted:#9aa6b2; --quiet:#71808e; --red:#df554e; --cyan:#70b9c8; --green:#70b68b; }
+html, body, [data-testid="stAppViewContainer"] { background:var(--bg); color:var(--text); font-family:'IBM Plex Sans',sans-serif; }
+[data-testid="stHeader"] { background:rgba(9,12,16,.92); }
+[data-testid="stSidebar"] { background:#0d1117; border-right:1px solid var(--line); }
+[data-testid="stSidebar"] > div { padding-top:1.2rem; }
+.block-container { max-width:1680px; padding-top:1.2rem; padding-bottom:3rem; }
+h1,h2,h3 { font-family:'IBM Plex Sans',sans-serif; letter-spacing:-.025em; font-weight:500; color:var(--text); }
+h1 { font-size:clamp(1.8rem,3vw,2.45rem); }
+h2 { font-size:1.2rem; }
+p, label, [data-testid="stCaptionContainer"] { color:var(--muted); }
+code, .mono, [data-testid="stMetricValue"], [data-testid="stMetricLabel"] { font-family:'DM Mono',monospace !important; }
+[data-testid="stMetric"] { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:15px 16px; min-height:112px; }
+[data-testid="stMetricLabel"] { color:var(--muted); font-size:.75rem; letter-spacing:.02em; }
+[data-testid="stMetricValue"] { font-size:1.65rem; color:var(--text); }
+[data-testid="stMetricDelta"] { font-size:.72rem; }
+div[data-testid="stVerticalBlockBorderWrapper"] { background:var(--panel); border:1px solid var(--line); border-radius:12px; }
+.stButton > button { border-radius:8px; min-height:42px; border:1px solid #36424f; background:#1a222c; color:var(--text); font-weight:500; transition:background .16s ease,border-color .16s ease; }
+.stButton > button:hover { border-color:#657381; background:#232d38; color:white; }
+.stButton > button[kind="primary"] { background:#df554e; border-color:#df554e; color:#fff; }
+.stButton > button[kind="primary"]:hover { background:#c74741; border-color:#c74741; }
+div[data-baseweb="tab-list"] { gap:8px; border-bottom:1px solid var(--line); }
+button[data-baseweb="tab"] { color:var(--muted); padding:10px 14px; }
+button[data-baseweb="tab"][aria-selected="true"] { color:var(--text); border-bottom-color:var(--red); }
+[data-testid="stDataFrame"], [data-testid="stTable"] { border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+input, textarea, [data-baseweb="select"] > div { background:#111820 !important; border-color:#34404c !important; }
+hr { border-color:var(--line); }
+.eyebrow { font:500 11px 'DM Mono',monospace; text-transform:uppercase; letter-spacing:.13em; color:var(--quiet); }
+.brand { font:500 20px 'DM Mono',monospace; letter-spacing:.12em; color:#f1f3f5; }
+.brand span { color:var(--red); }
+.status { display:inline-flex; gap:8px; align-items:center; padding:6px 10px; border:1px solid var(--line); border-radius:7px; color:var(--muted); font:12px 'DM Mono',monospace; }
+.dot { width:7px; height:7px; border-radius:50%; background:#64717e; display:inline-block; }
+.dot.live { background:var(--green); }
+.dot.error { background:var(--red); }
+.panel-title { font-size:14px; font-weight:500; color:var(--text); margin-bottom:2px; }
+.panel-sub { color:var(--quiet); font:11px 'DM Mono',monospace; }
+.kpi-note { color:var(--quiet); font-size:11px; margin-top:4px; }
+.section-rule { border-top:1px solid var(--line); margin:18px 0; }
+.small-note { font-size:12px; color:var(--muted); line-height:1.55; }
+.source-ok { color:var(--green); }
+.source-off { color:var(--quiet); }
+.source-bad { color:var(--red); }
+div[data-testid="stAlert"] { border-radius:9px; }
+@media(max-width:760px) {
+ .block-container { padding-left:1rem; padding-right:1rem; padding-top:.8rem; }
+ [data-testid="stMetric"] { min-height:94px; padding:11px; }
+ [data-testid="stMetricValue"] { font-size:1.25rem; }
+ h1 { font-size:1.7rem; }
+ div[data-baseweb="tab-list"] { overflow-x:auto; flex-wrap:nowrap; }
+}
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none !important; animation:none !important; scroll-behavior:auto !important; } }
+</style>
+""", unsafe_allow_html=True)
+
+init_db()
+start_scheduler()
+
+with st.sidebar:
+    st.markdown('<div class="brand">RED<span> / </span>EYE</div>', unsafe_allow_html=True)
+    st.caption("GLOBAL INTELLIGENCE SYSTEM")
+    st.markdown("---")
+    st.markdown('<div class="eyebrow">Sector workspace</div>', unsafe_allow_html=True)
+    st.markdown("**Oil & crude oil**")
+    st.caption("Commercial · Economic · Materials — planned")
+    st.markdown("---")
+    st.markdown('<div class="eyebrow">Collection sources</div>', unsafe_allow_html=True)
+    configured = credentials_status(st.secrets)
+    for provider, ready in configured.items():
+        mark = "●" if ready else "○"
+        state = "Configured" if ready else "Not configured"
+        st.markdown(f'<div style="display:flex;justify-content:space-between;font-size:12px;padding:5px 0;color:#9aa6b2"><span>{provider}</span><span style="font-family:DM Mono;color:{"#70b68b" if ready else "#71808e"}">{mark} {state}</span></div>', unsafe_allow_html=True)
+    st.markdown("---")
+    st.caption("No collection runs on page load")
+    st.caption("Session length · 60 minutes")
+    st.caption("Collection interval · 5 minutes")
+
+active = get_active_session()
+latest_session = get_latest_session()
+
+def fmt_time(seconds: int) -> str:
+    seconds = max(0, int(seconds))
+    return f"{seconds // 60:02d}:{seconds % 60:02d}"
+
+def money(value):
+    if value is None:
+        return "—"
+    return f"${float(value):,.2f}"
+
+def metric_row(session_id: str | None):
+    if not session_id:
+        return [None, None]
+    rows = {}
+    for metric in ("BRENT", "WTI"):
+        found = observations(metric, 1, session_id=session_id)
+        rows[metric] = found[0] if found else None
+    return [rows["BRENT"], rows["WTI"]]
+
+def render_globe(session_id: str | None):
+    points = thermal_detections(session_id=session_id, limit=5000) if session_id else []
+    fig = go.Figure()
+    if points:
+        df = pd.DataFrame(points)
+        fig.add_trace(go.Scattergeo(
+            lon=df["longitude"], lat=df["latitude"], mode="markers",
+            marker=dict(size=5, color=df["frp"].clip(lower=0.1), colorscale=[[0,"#e5a15b"],[1,"#df554e"]],
+                        opacity=.78, sizemode="area", sizeref=max(float(df["frp"].max()),1)/36,
+                        line=dict(width=.3,color="#f4c6a4")),
+            customdata=df[["confidence","frp","acquired_at","satellite"]].fillna("").values,
+            hovertemplate="<b>Thermal detection</b><br>%{lat:.3f}, %{lon:.3f}<br>Confidence: %{customdata[0]}<br>FRP: %{customdata[1]} MW<br>Acquired: %{customdata[2]}<br>Satellite: %{customdata[3]}<extra></extra>",
+            name="Thermal detections",
+        ))
+    fig.update_layout(
+        height=520, margin=dict(l=0,r=0,t=4,b=0), paper_bgcolor="#11161d", plot_bgcolor="#11161d",
+        font=dict(family="IBM Plex Sans",color="#a9b5c0",size=11),
+        geo=dict(
+            projection=dict(type="orthographic", rotation=dict(lon=12,lat=18)),
+            showland=True, landcolor="#27323b", showocean=True, oceancolor="#0b1721",
+            showcountries=True, countrycolor="#3d4a55", showcoastlines=True, coastlinecolor="#61717d",
+            showlakes=True, lakecolor="#0b1721", bgcolor="#11161d",
+            lonaxis=dict(showgrid=True,gridcolor="#24333e",gridwidth=.4),
+            lataxis=dict(showgrid=True,gridcolor="#24333e",gridwidth=.4),
+        ),
+        legend=dict(orientation="h",y=1.02,x=0.02),
+    )
+    return fig, len(points)
+
+def source_freshness(session_id: str | None):
+    if not session_id:
+        return []
+    rows = [r for r in provider_runs(100) if r["session_id"] == session_id]
+    latest = {}
+    for row in rows:
+        latest.setdefault(row["provider"], row)
+    return list(latest.values())
+
+st.markdown('<div class="eyebrow">Oil intelligence / Global operating picture</div>', unsafe_allow_html=True)
+st.title("Oil intelligence")
+st.markdown("Investigate crude markets, physical infrastructure and observed activity across the global oil system.")
+
+left, right = st.columns([1.35, 1])
+with left:
+    if active:
+        st.markdown(f'<span class="status"><span class="dot live"></span> COLLECTION SESSION ACTIVE</span>', unsafe_allow_html=True)
+    elif latest_session and latest_session.get("status") == "completed":
+        st.markdown('<span class="status"><span class="dot"></span> LAST SESSION COMPLETE</span>', unsafe_allow_html=True)
+    else:
+        st.markdown('<span class="status"><span class="dot"></span> STANDBY · NO LIVE DATA REQUESTED</span>', unsafe_allow_html=True)
+with right:
+    if not active:
+        if st.button("GO LIVE  ·  60 MIN", type="primary", use_container_width=True):
+            start_session()
+            st.rerun()
+    else:
+        st.button("GO LIVE  ·  SESSION RUNNING", disabled=True, use_container_width=True)
+
+@st.fragment(run_every="15s")
+def live_header():
+    session = get_active_session()
+    if not session:
+        st.caption("Live figures are intentionally blank until you start a collection session. Historical records remain available in the history view.")
+        return
+    progress = session_progress(session)
+    completed = progress["completed"]
+    st.progress(min(completed / 12, 1.0), text=f"Collection cycle {min(completed,12)} of 12  ·  {fmt_time(progress['remaining'])} remaining")
+    st.caption(f"Started {session['started_at'].replace('T',' ').replace('+00:00',' UTC')}  ·  Ends {session['ends_at'].replace('T',' ').replace('+00:00',' UTC')}  ·  Next scheduled check every 5 minutes")
+
+live_header()
+
+tabs = st.tabs(["Global overview", "Crude markets", "Shipping", "Storage & infrastructure", "Intelligence", "History"])
+
+with tabs[0]:
+    session = get_active_session()
+    sid = session["id"] if session else None
+    brent, wti = metric_row(sid)
+    thermal = thermal_detections(session_id=sid, limit=5000) if sid else []
+    cols = st.columns(4)
+    cols[0].metric("Brent spot", money(brent["value"]) if brent else "—", help="USD per barrel · latest provider observation in this live session")
+    cols[1].metric("WTI spot", money(wti["value"]) if wti else "—", help="USD per barrel · latest provider observation in this live session")
+    cols[2].metric("Thermal detections", f"{len(thermal):,}" if sid else "—", help="NASA FIRMS observations; not confirmed oil-sector events")
+    runs = source_freshness(sid)
+    successful = sum(1 for r in runs if r["status"] == "success")
+    cols[3].metric("Source checks", f"{successful}/{len(runs)}" if sid and runs else "—", help="Most recent recorded result by configured provider")
+    st.markdown("#### Global observation globe")
+    st.caption("Rotate and inspect the Earth. Thermal detections are satellite fire/heat observations, not proof of an oil facility incident.")
+    globe, npoints = render_globe(sid)
+    st.plotly_chart(globe, use_container_width=True, config={"displayModeBar": True, "scrollZoom": True})
+    if sid and npoints:
+        st.caption(f"{npoints:,} thermal observations loaded from this session")
+    elif sid:
+        st.info("No thermal observations have been returned in this session yet. Check the NASA FIRMS source status below.")
+    else:
+        st.markdown('<div style="padding:22px;border:1px dashed #34404c;border-radius:10px;color:#9aa6b2">The globe is ready. Start GO LIVE to request current observations. No sample markers or invented asset locations are displayed.</div>', unsafe_allow_html=True)
+    st.markdown("#### Latest source checks")
+    if sid and runs:
+        run_df = pd.DataFrame([{"Source":r["provider"],"Result":r["status"].replace("_"," ").title(),"Last check":r["finished_at"],"Details":r["detail"]} for r in runs])
+        st.dataframe(run_df, hide_index=True, use_container_width=True)
+    elif sid:
+        st.caption("Waiting for the first collection cycle")
+    else:
+        st.caption("No source checks have been made")
+
+with tabs[1]:
+    session = get_active_session()
+    sid = session["id"] if session else None
+    st.markdown("#### Crude benchmark history")
+    st.caption("EIA and FRED publish observed benchmark records on their own schedules. A five-minute check does not mean the market data itself updates every five minutes.")
+    if not sid:
+        st.info("Brent and WTI values are blank until GO LIVE. Stored observations are available under History.")
+    else:
+        series = {}
+        for metric in ("BRENT","WTI"):
+            rows = observations(metric, 300, session_id=sid)
+            if rows:
+                df = pd.DataFrame(rows)
+                df["date"] = pd.to_datetime(df["observed_at"], errors="coerce")
+                df = df.dropna(subset=["date"]).sort_values("date").drop_duplicates("date", keep="last")
+                series[metric] = df
+        if series:
+            fig = go.Figure()
+            for metric, df in series.items():
+                fig.add_trace(go.Scatter(x=df["date"],y=df["value"],mode="lines",name=metric,
+                    line=dict(width=2.2,color="#df554e" if metric=="BRENT" else "#70b9c8"),
+                    hovertemplate="%{x|%d %b %Y}<br>$%{y:.2f}/bbl<extra>"+metric+"</extra>"))
+            fig.update_layout(height=360,margin=dict(l=8,r=8,t=16,b=8),paper_bgcolor="#11161d",plot_bgcolor="#11161d",
+                font=dict(color="#a9b5c0"),xaxis=dict(gridcolor="#27313c",title=None),yaxis=dict(gridcolor="#27313c",title="USD / barrel"),
+                legend=dict(orientation="h",y=1.12,x=0))
+            st.plotly_chart(fig,use_container_width=True)
+            latest_rows = []
+            for metric, df in series.items():
+                row=df.iloc[-1]
+                latest_rows.append({"Benchmark":metric,"USD / bbl":round(float(row["value"]),2),"Observation date":row["date"].strftime("%Y-%m-%d"),"Provider":row["provider"]})
+            st.dataframe(pd.DataFrame(latest_rows),hide_index=True,use_container_width=True)
+        else:
+            st.warning("No benchmark observations have been returned yet. Review the provider results under Intelligence.")
+    st.markdown("#### Benchmark definitions")
+    st.markdown("- **Brent** — international crude benchmark, as reported by the configured source")
+    st.markdown("- **WTI** — US light sweet crude benchmark, as reported by the configured source")
+    st.caption("These are provider observations, not executable exchange quotes or trading signals.")
+
+with tabs[2]:
+    st.markdown("#### Tankers & shipping")
+    st.info("AISstream credentials can be detected, but vessel collection is not yet enabled in this first build. No vessel positions, cargoes, routes or ETAs are fabricated.")
+    st.markdown("Planned asset-level records: vessel identity and IMO, flag, observed position, timestamp, destination, ETA, route history and cargo evidence. Cargo fields will remain unknown unless a source supports them.")
+    st.caption("AISstream: " + ("credential detected" if configured["AISstream"] else "not configured"))
+
+with tabs[3]:
+    st.markdown("#### Storage, terminals and infrastructure")
+    st.info("Facility discovery and tank-level estimation are not enabled in this first build. The map will not be populated with invented terminals or storage levels.")
+    st.markdown("The next ingestion layer will resolve individual facilities and link storage tanks, terminals, ports, refineries, pipelines and operators. Satellite-derived fill estimates will be labelled as estimates and include the observation date and method.")
+    st.caption("No facility inventory or fill percentage is currently being reported.")
+
+with tabs[4]:
+    st.markdown("#### Intelligence & source health")
+    session = get_active_session()
+    sid = session["id"] if session else None
+    if sid:
+        runs = [r for r in provider_runs(200) if r["session_id"] == sid]
+        if runs:
+            df = pd.DataFrame([{"Cycle":r["cycle_number"],"Provider":r["provider"],"Status":r["status"],"Started":r["started_at"],"Finished":r["finished_at"],"Result detail":r["detail"]} for r in runs])
+            st.dataframe(df,hide_index=True,use_container_width=True)
+        else:
+            st.caption("No provider responses recorded yet")
+    else:
+        st.caption("Source checks are only performed during a live session")
+    st.markdown("#### Provider coverage")
+    rows=[]
+    for name,ready in configured.items():
+        state = "Credential detected" if ready else "Credential missing"
+        status = "Available to collector" if name in ("EIA","FRED","NASA FIRMS") and ready else ("Detected; adapter not enabled" if ready else "Not configured")
+        rows.append({"Provider":name,"Credential":state,"Integration status":status})
+    st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
+    st.caption("A detected credential is not proof of successful authentication. A successful provider check is recorded only after a real request succeeds.")
+
+with tabs[5]:
+    st.markdown("#### Stored observations")
+    st.caption("Historical records are retained separately from the live workspace. Values below are actual provider returns, with source and observation date.")
+    history = observations(limit=1000)
+    if history:
+        hist = pd.DataFrame(history)
+        hist = hist[["metric","value","unit","provider","observed_at","retrieved_at","cycle_number"]]
+        hist.columns = ["Metric","Value","Unit","Source","Observed at","Retrieved at","Cycle"]
+        st.dataframe(hist,hide_index=True,use_container_width=True)
+        csv_data = hist.to_csv(index=False).encode("utf-8")
+        st.download_button("Export observations CSV",csv_data,"red-eye-observations.csv","text/csv")
+    else:
+        st.caption("No stored observations yet")
+    if latest_session:
+        st.markdown("#### Last collection session")
+        st.json({k:latest_session.get(k) for k in ("started_at","ends_at","status","completed_cycles","last_cycle_at")})
+
+st.markdown("---")
+st.markdown('<div class="small-note">RED EYE is an evidence-led intelligence workspace. Source timestamps and collection status are shown separately. A missing observation is not treated as zero, and a satellite thermal detection is not automatically classified as an oil-sector event.</div>', unsafe_allow_html=True)
