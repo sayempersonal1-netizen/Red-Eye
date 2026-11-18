@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+from contextlib import contextmanager
 import io
 import json
 import os
@@ -52,6 +53,15 @@ def db() -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=20000")
     return conn
+
+
+@contextmanager
+def connection():
+    conn = db()
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 def init_db() -> None:
@@ -129,7 +139,7 @@ def secret(name: str, secrets_obj: Any = None) -> str:
 
 def get_active_session() -> dict[str, Any] | None:
     init_db()
-    with db() as conn:
+    with connection() as conn:
         row = conn.execute(
             "SELECT * FROM live_sessions WHERE status='active' ORDER BY started_at DESC LIMIT 1"
         ).fetchone()
