@@ -17,7 +17,7 @@ st.set_page_config(
     page_title="RED EYE — Oil Intelligence",
     page_icon="R",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
 # Direction: a precise, investigative operations room for analysts tracking physical oil flows.
@@ -218,8 +218,10 @@ with tabs[0]:
     st.markdown("#### Global observation globe")
     st.caption("Rotate and inspect the Earth. Thermal detections are satellite fire/heat observations, not proof of an oil facility incident.")
     globe, npoints, globe_rows = render_globe(sid)
-    selected = st.plotly_chart(globe, use_container_width=True, config={"displayModeBar": True, "scrollZoom": True},
-                               on_select="rerun", selection_mode="points")
+    selected = st.plotly_chart(globe, use_container_width=True, key="oil-observation-globe",
+                               config={"displayModeBar": True, "scrollZoom": True},
+                               on_select="rerun", selection_mode="points",
+                               alt="Interactive orthographic globe showing NASA FIRMS thermal observations")
     try:
         chosen = selected["selection"]["points"]
         if chosen:
