@@ -235,6 +235,8 @@ with tabs[0]:
     world_cols = st.columns(2)
     world_cols[0].metric("World liquids production", f"{world_prod['value']:,.1f} mb/d" if world_prod else "—")
     world_cols[1].metric("World liquids consumption", f"{world_cons['value']:,.1f} mb/d" if world_cons else "—")
+    if world_prod or world_cons:
+        st.caption("EIA STEO periods: " + " · ".join(f"{r['metric']}: {r['observed_at']} (retrieved {r['retrieved_at']})" for r in (world_prod,world_cons) if r))
     st.caption("Monthly EIA Short-Term Energy Outlook series. These are model estimates/forecasts, not live physical-flow measurements.")
     runs = source_freshness(sid)
     successful = sum(1 for r in runs if r["status"] == "success")
