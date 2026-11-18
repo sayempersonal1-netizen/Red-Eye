@@ -333,7 +333,7 @@ def _aisstream_sample(api_key: str, seconds: int = 8, max_messages: int = 500) -
 
     subscription = {
         "APIKey": api_key,
-        "BoundingBoxes": [[[-90, -180], [90, 180]]],
+        "BoundingBoxes": [[[90, -180], [-90, 180]]],
         "FilterMessageTypes": ["PositionReport", "ShipStaticData"],
     }
     received = 0
