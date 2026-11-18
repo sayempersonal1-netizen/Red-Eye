@@ -134,6 +134,7 @@ def init_db() -> None:
             metadata_json TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_vessel_session_time ON vessel_positions(session_id, observed_at);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_vessel_unique ON vessel_positions(session_id, mmsi, observed_at);
         """)
         version = conn.execute("PRAGMA user_version").fetchone()[0]
         if version < 1:
