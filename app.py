@@ -230,8 +230,8 @@ if st.session_state.get("redeye_day_mode", False):
     html, body, [data-testid="stAppViewContainer"], .stApp { background:var(--re-bg)!important; color:var(--re-text)!important; }
     .stApp { background-image:radial-gradient(ellipse at 50% -18%,rgba(95,125,155,.10),transparent 52%)!important; }
     [data-testid="stHeader"] { background:rgba(243,246,250,.94)!important; border-bottom:1px solid var(--re-line)!important; }
-    [data-testid="stSidebar"] { background:#e9eef4!important; border-right:1px solid #d2dce6!important; }
-    [data-testid="stSidebar"] * { color:#263546!important; }
+    section[data-testid="stSidebar"],section[data-testid="stSidebar"]>div { background:#e9eef4!important; border-right:1px solid #d2dce6!important; }
+    section[data-testid="stSidebar"] * { color:#263546!important; }
     h1,h2,h3,h4,h5,h6,p,li,label,[data-testid="stMarkdownContainer"],[data-testid="stCaptionContainer"] { color:var(--re-text)!important; }
     [data-testid="stCaptionContainer"],.stCaption { color:var(--re-muted)!important; }
     a { color:#a82e3a!important; }
