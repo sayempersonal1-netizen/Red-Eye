@@ -237,7 +237,7 @@ def _eia_series(api_key: str, series: str, metric: str) -> tuple[int, str]:
         ("facets[series][]", series), ("sort[0][column]", "period"),
         ("sort[0][direction]", "desc"), ("length", "90"),
     ]
-    response = HTTP.get(url, params=params, timeout=(5, 18))
+    response = HTTP.get(url, params=params, timeout=(4, 10))
     response.raise_for_status()
     payload = response.json()
     rows = payload.get("response", {}).get("data", [])
@@ -262,7 +262,7 @@ def _eia_weekly_series(api_key: str, route: str, series: str, metric: str, unit:
         ("facets[series][]", series), ("sort[0][column]", "period"),
         ("sort[0][direction]", "desc"), ("length", "90"),
     ]
-    response = HTTP.get(url, params=params, timeout=(5, 18))
+    response = HTTP.get(url, params=params, timeout=(4, 10))
     response.raise_for_status()
     rows = response.json().get("response", {}).get("data", [])
     count = 0
@@ -287,7 +287,7 @@ def _eia_monthly_series(api_key: str, route: str, series: str, metric: str, unit
         ("facets[series][]", series), ("sort[0][column]", "period"),
         ("sort[0][direction]", "desc"), ("length", "90"),
     ]
-    response = HTTP.get(url, params=params, timeout=(5, 18))
+    response = HTTP.get(url, params=params, timeout=(4, 10))
     response.raise_for_status()
     rows = response.json().get("response", {}).get("data", [])
     count = 0
@@ -308,7 +308,7 @@ def _fred_series(api_key: str, series: str, metric: str) -> tuple[int, str]:
     response = HTTP.get(
         "https://api.stlouisfed.org/fred/series/observations",
         params={"series_id": series, "api_key": api_key, "file_type": "json", "sort_order": "desc", "limit": 90},
-        timeout=(5, 18),
+        timeout=(4, 10),
     )
     response.raise_for_status()
     rows = response.json().get("observations", [])
@@ -330,7 +330,7 @@ def _alphavantage_series(api_key: str, function: str, metric: str) -> tuple[int,
     response = HTTP.get(
         "https://www.alphavantage.co/query",
         params={"function": function, "interval": "daily", "apikey": api_key},
-        timeout=(5, 18),
+        timeout=(4, 10),
     )
     response.raise_for_status()
     payload = response.json()
