@@ -404,6 +404,19 @@ with tabs[2]:
             p8.metric("Course",f"{profile['cog']:.1f}°" if pd.notna(profile["cog"]) else "—")
             st.caption(f"Destination: {profile['destination'] if pd.notna(profile['destination']) and profile['destination'] else 'Not reported'} · IMO: {profile['imo'] if pd.notna(profile['imo']) and profile['imo'] else 'Not reported'} · Call sign: {profile['call_sign'] if pd.notna(profile['call_sign']) and profile['call_sign'] else 'Not reported'}")
             st.caption(f"Last received {profile['retrieved_at']} UTC · observation time {profile['observed_at']}")
+            trail = vessel_df[vessel_df["mmsi"].astype(str)==selected_mmsi].sort_values("retrieved_at").drop_duplicates(["latitude","longitude","observed_at"])
+            if len(trail) > 1:
+                trail_fig = go.Figure(go.Scattergeo(lon=trail["longitude"],lat=trail["latitude"],mode="lines+markers",
+                    line=dict(color="#70b9c8",width=2),marker=dict(size=5,color="#df554e"),
+                    hovertemplate="%{lat:.4f}, %{lon:.4f}<extra>Observed position</extra>"))
+                trail_fig.update_layout(height=300,margin=dict(l=0,r=0,t=8,b=0),paper_bgcolor="#11161d",
+                    geo=dict(projection=dict(type="orthographic"),showland=True,landcolor="#27323b",
+                    showocean=True,oceancolor="#0b1721",showcoastlines=True,coastlinecolor="#61717d",bgcolor="#11161d"))
+                st.markdown("**Observed position trail**")
+                st.plotly_chart(trail_fig,use_container_width=True,alt="Sampled AIS position trail for selected vessel")
+                st.caption("This line connects received AIS observations only. It is not a complete or continuously tracked voyage route.")
+            else:
+                st.caption("A route trail will appear if later collection cycles receive additional positions for this MMSI.")
             st.info("Cargo, load quantity, ETA and port-call intent are not provided by this position record. RED EYE does not infer them from the vessel's location.")
         elif configured["AISstream"]:
             st.info("No AIS position messages have been received in this session yet. Check the AISstream result under Intelligence.")
