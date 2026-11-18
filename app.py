@@ -116,7 +116,7 @@ def money(value):
 
 def metric_row(session_id: str | None):
     if not session_id:
-        return [None, None]
+        return [None, None, None, None]
     rows = {}
     for metric in ("BRENT", "WTI", "US_CRUDE_STOCKS", "US_CRUDE_PRODUCTION"):
         found = observations(metric, 1, session_id=session_id)
