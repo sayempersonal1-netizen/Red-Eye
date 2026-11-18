@@ -121,10 +121,10 @@ def metric_row(session_id: str | None):
     if not session_id:
         return [None, None]
     rows = {}
-    for metric in ("BRENT", "WTI"):
+    for metric in ("BRENT", "WTI", "US_CRUDE_STOCKS", "US_CRUDE_PRODUCTION"):
         found = observations(metric, 1, session_id=session_id)
         rows[metric] = found[0] if found else None
-    return [rows["BRENT"], rows["WTI"]]
+    return [rows["BRENT"], rows["WTI"], rows["US_CRUDE_STOCKS"], rows["US_CRUDE_PRODUCTION"]]
 
 def render_globe(session_id: str | None):
     points = thermal_detections(session_id=session_id, limit=5000) if session_id else []
@@ -202,21 +202,24 @@ tabs = st.tabs(["Global overview", "Crude markets", "Shipping", "Storage & infra
 with tabs[0]:
     session = get_active_session()
     sid = session["id"] if session else None
-    brent, wti = metric_row(sid)
+    brent, wti, stocks, production = metric_row(sid)
     thermal = thermal_detections(session_id=sid, limit=5000) if sid else []
     cols = st.columns(4)
     cols[0].metric("Brent spot", money(brent["value"]) if brent else "—", help="USD per barrel · latest provider observation in this live session")
     cols[1].metric("WTI spot", money(wti["value"]) if wti else "—", help="USD per barrel · latest provider observation in this live session")
-    cols[2].metric("Thermal detections", f"{len(thermal):,}" if sid else "—", help="NASA FIRMS observations; not confirmed oil-sector events")
+    cols[2].metric("U.S. commercial crude stocks", f"{stocks['value']:,.0f} kb" if stocks else "—", help="EIA WCESTUS1 · thousand barrels · excludes SPR")
+    cols[3].metric("U.S. crude production", f"{production['value']:,.0f} kb/d" if production else "—", help="EIA WCRFPUS2 · thousand barrels per day")
+    for label, record in (("Brent", brent), ("WTI", wti), ("Stocks", stocks), ("Production", production)):
+        if record:
+            st.caption(f"{label}: {record['provider']} · observed {record['observed_at']} · retrieved {record['retrieved_at']} UTC")
     runs = source_freshness(sid)
     successful = sum(1 for r in runs if r["status"] == "success")
-    cols[3].metric("Source checks", f"{successful}/{len(runs)}" if sid and runs else "—", help="Most recent recorded result by configured provider")
     st.markdown("#### Global observation globe")
     st.caption("Rotate and inspect the Earth. Thermal detections are satellite fire/heat observations, not proof of an oil facility incident.")
     globe, npoints = render_globe(sid)
     st.plotly_chart(globe, use_container_width=True, config={"displayModeBar": True, "scrollZoom": True})
     if sid and npoints:
-        st.caption(f"{npoints:,} thermal observations loaded from this session")
+        st.caption(f"{npoints:,} NASA FIRMS thermal observations in this session · not confirmed oil-sector events")
     elif sid:
         st.info("No thermal observations have been returned in this session yet. Check the NASA FIRMS source status below.")
     else:
@@ -276,9 +279,41 @@ with tabs[2]:
 
 with tabs[3]:
     st.markdown("#### Storage, terminals and infrastructure")
-    st.info("Facility discovery and tank-level estimation are not enabled in this first build. The map will not be populated with invented terminals or storage levels.")
-    st.markdown("The next ingestion layer will resolve individual facilities and link storage tanks, terminals, ports, refineries, pipelines and operators. Satellite-derived fill estimates will be labelled as estimates and include the observation date and method.")
-    st.caption("No facility inventory or fill percentage is currently being reported.")
+    session = get_active_session()
+    sid = session["id"] if session else None
+    if not sid:
+        st.info("Live inventory figures remain blank until GO LIVE.")
+    else:
+        stock_rows = observations("US_CRUDE_STOCKS", 120, session_id=sid)
+        production_rows = observations("US_CRUDE_PRODUCTION", 120, session_id=sid)
+        if stock_rows:
+            sdf = pd.DataFrame(stock_rows)
+            sdf["week"] = pd.to_datetime(sdf["observed_at"], errors="coerce")
+            sdf = sdf.dropna(subset=["week"]).sort_values("week").drop_duplicates("week", keep="last")
+            fig = go.Figure(go.Scatter(x=sdf["week"], y=sdf["value"], mode="lines", name="U.S. commercial crude stocks",
+                line=dict(color="#70b9c8", width=2.2), fill="tozeroy", fillcolor="rgba(112,185,200,.08)",
+                hovertemplate="%{x|%d %b %Y}<br>%{y:,.0f} thousand barrels<extra></extra>"))
+            fig.update_layout(height=330, margin=dict(l=8,r=8,t=12,b=8), paper_bgcolor="#11161d", plot_bgcolor="#11161d",
+                font=dict(color="#a9b5c0"), xaxis=dict(gridcolor="#27313c",title=None),
+                yaxis=dict(gridcolor="#27313c",title="Thousand barrels"))
+            st.markdown("**U.S. commercial crude stocks (excluding SPR)**")
+            st.plotly_chart(fig,use_container_width=True)
+            latest_stock = sdf.iloc[-1]
+            st.caption(f"EIA WCESTUS1 · {latest_stock['week'].date()} · {latest_stock['value']:,.0f} thousand barrels · weekly series")
+        else:
+            st.caption("No EIA weekly stock observations returned in this session")
+        if production_rows:
+            pdf = pd.DataFrame(production_rows)
+            pdf["week"] = pd.to_datetime(pdf["observed_at"], errors="coerce")
+            pdf = pdf.dropna(subset=["week"]).sort_values("week").drop_duplicates("week", keep="last")
+            if not pdf.empty:
+                last = pdf.iloc[-1]
+                st.metric("U.S. field production", f"{last['value']:,.0f} thousand barrels/day")
+                st.caption(f"EIA WCRFPUS2 · week {last['week'].date()} · weekly estimate")
+    st.markdown("---")
+    st.markdown("**Important scope distinction**")
+    st.info("These are U.S. national inventory and production series. They are not measurements of individual tanks, terminals or global storage. Facility discovery and tank-level estimation are not enabled yet.")
+    st.markdown("The asset layer will resolve individual tanks, terminals, ports, refineries, pipelines and operators. Satellite-derived fill estimates will be labelled as estimates and include observation date, method and uncertainty.")
 
 with tabs[4]:
     st.markdown("#### Intelligence & source health")
