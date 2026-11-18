@@ -252,7 +252,7 @@ def _eia_series(api_key: str, series: str, metric: str) -> tuple[int, str]:
                 count += 1
         except (KeyError, TypeError, ValueError):
             continue
-    return count, f"{count} daily observations"
+    return count, f"{series}: {count} daily observations"
 
 
 def _eia_weekly_series(api_key: str, route: str, series: str, metric: str, unit: str) -> tuple[int, str]:
@@ -276,7 +276,7 @@ def _eia_weekly_series(api_key: str, route: str, series: str, metric: str, unit:
                 count += 1
         except (KeyError, TypeError, ValueError):
             continue
-    return count, f"{count} weekly observations"
+    return count, f"{series}: {count} weekly observations"
 
 
 
@@ -302,7 +302,7 @@ def _eia_monthly_series(api_key: str, route: str, series: str, metric: str, unit
                 count += 1
         except (KeyError, TypeError, ValueError):
             continue
-    return count, f"{count} monthly observations"
+    return count, f"{series}: {count} monthly observations"
 
 def _fred_series(api_key: str, series: str, metric: str) -> tuple[int, str]:
     response = HTTP.get(
@@ -322,7 +322,7 @@ def _fred_series(api_key: str, series: str, metric: str) -> tuple[int, str]:
                 count += 1
         except (KeyError, TypeError, ValueError):
             continue
-    return count, f"{count} observations"
+    return count, f"{series}: {count} observations"
 
 
 
@@ -350,7 +350,7 @@ def _alphavantage_series(api_key: str, function: str, metric: str) -> tuple[int,
             continue
     if not count:
         raise ValueError("No valid commodity observations returned")
-    return count, f"{count} daily observations"
+    return count, f"{function}: {count} daily observations"
 
 
 def _aisstream_sample(api_key: str, seconds: int = 8, max_messages: int = 500) -> tuple[int, str]:
