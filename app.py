@@ -229,6 +229,13 @@ with tabs[0]:
     for label, record in (("Brent", brent), ("WTI", wti), ("Stocks", stocks), ("Production", production)):
         if record:
             st.caption(f"{label}: {record['provider']} · observed {record['observed_at']} · retrieved {record['retrieved_at']} UTC")
+    world_prod = observations("WORLD_LIQUIDS_PRODUCTION", 1, session_id=sid)[0] if sid and observations("WORLD_LIQUIDS_PRODUCTION", 1, session_id=sid) else None
+    world_cons = observations("WORLD_LIQUIDS_CONSUMPTION", 1, session_id=sid)[0] if sid and observations("WORLD_LIQUIDS_CONSUMPTION", 1, session_id=sid) else None
+    st.markdown("#### Global liquids balance · EIA STEO")
+    world_cols = st.columns(2)
+    world_cols[0].metric("World liquids production", f"{world_prod['value']:,.1f} mb/d" if world_prod else "—")
+    world_cols[1].metric("World liquids consumption", f"{world_cons['value']:,.1f} mb/d" if world_cons else "—")
+    st.caption("Monthly EIA Short-Term Energy Outlook series. These are model estimates/forecasts, not live physical-flow measurements.")
     runs = source_freshness(sid)
     successful = sum(1 for r in runs if r["status"] == "success")
     st.markdown("#### Global observation globe")
@@ -305,6 +312,31 @@ with tabs[1]:
             st.dataframe(pd.DataFrame(latest_rows),hide_index=True,use_container_width=True)
         else:
             st.warning("No benchmark observations have been returned yet. Review the provider results under Intelligence.")
+    st.markdown("#### Global liquids production & consumption")
+    if not sid:
+        st.caption("World supply/demand series remain blank until GO LIVE.")
+    else:
+        world_series = {}
+        for metric, label in (("WORLD_LIQUIDS_PRODUCTION","Production"),("WORLD_LIQUIDS_CONSUMPTION","Consumption")):
+            records = observations(metric, 120, session_id=sid)
+            if records:
+                wdf = pd.DataFrame(records)
+                wdf["month"] = pd.to_datetime(wdf["observed_at"], errors="coerce")
+                wdf = wdf.dropna(subset=["month"]).sort_values("month").drop_duplicates("month", keep="last")
+                world_series[label] = wdf
+        if world_series:
+            wfig = go.Figure()
+            for label, wdf in world_series.items():
+                wfig.add_trace(go.Scatter(x=wdf["month"],y=wdf["value"],mode="lines",name=label,
+                    line=dict(width=2.2,color="#df554e" if label=="Production" else "#70b9c8"),
+                    hovertemplate="%{x|%b %Y}<br>%{y:.2f} million barrels/day<extra>"+label+"</extra>"))
+            wfig.update_layout(height=330,margin=dict(l=8,r=8,t=12,b=8),paper_bgcolor="#11161d",plot_bgcolor="#11161d",
+                font=dict(color="#a9b5c0"),xaxis=dict(gridcolor="#27313c",title=None),
+                yaxis=dict(gridcolor="#27313c",title="Million barrels/day"),legend=dict(orientation="h",y=1.12,x=0))
+            st.plotly_chart(wfig,use_container_width=True)
+        else:
+            st.caption("No world liquids series returned by EIA in this session.")
+    st.caption("Source: EIA Short-Term Energy Outlook. Historical estimates and projections are not a real-time tanker or facility inventory feed.")
     st.markdown("#### Benchmark definitions")
     st.markdown("- **Brent** — international crude benchmark, as reported by the configured source")
     st.markdown("- **WTI** — US light sweet crude benchmark, as reported by the configured source")
@@ -410,6 +442,23 @@ with tabs[3]:
                 last = pdf.iloc[-1]
                 st.metric("U.S. field production", f"{last['value']:,.0f} thousand barrels/day")
                 st.caption(f"EIA WCRFPUS2 · week {last['week'].date()} · weekly estimate")
+    st.markdown("#### U.S. crude trade & refinery activity")
+    if sid:
+        flow_specs = [
+            ("US_CRUDE_IMPORTS","Crude imports","kb/d"),
+            ("US_CRUDE_EXPORTS","Crude exports","kb/d"),
+            ("US_REFINERY_CRUDE_INPUT","Refinery crude input","kb/d"),
+            ("US_REFINERY_UTILIZATION","Refinery utilization","%"),
+        ]
+        flow_cols = st.columns(4)
+        for col, (metric,label,unit) in zip(flow_cols,flow_specs):
+            records = observations(metric,1,session_id=sid)
+            value = records[0]["value"] if records else None
+            col.metric(label, f"{value:,.1f} {unit}" if value is not None else "—")
+            if records:
+                col.caption(f"EIA · week {records[0]['observed_at']}")
+    else:
+        st.caption("U.S. crude trade and refinery indicators remain blank until GO LIVE.")
     st.markdown("---")
     st.markdown("**Important scope distinction**")
     st.info("These are U.S. national inventory and production series. They are not measurements of individual tanks, terminals or global storage. Facility discovery and tank-level estimation are not enabled yet.")
