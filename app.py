@@ -214,7 +214,7 @@ def live_controls():
 
 live_controls()
 
-tabs = st.tabs(["Global overview", "Crude markets", "Shipping", "Storage & infrastructure", "Intelligence", "History"])
+tabs = st.tabs(["Global overview", "Crude markets", "Shipping", "Storage & infrastructure", "Evidence & sources", "History"])
 
 with tabs[0]:
     session = get_active_session()
@@ -416,7 +416,7 @@ with tabs[3]:
     st.markdown("The asset layer will resolve individual tanks, terminals, ports, refineries, pipelines and operators. Satellite-derived fill estimates will be labelled as estimates and include observation date, method and uncertainty.")
 
 with tabs[4]:
-    st.markdown("#### Intelligence & source health")
+    st.markdown("#### Evidence & source health")
     session = get_active_session()
     sid = session["id"] if session else None
     if sid:
