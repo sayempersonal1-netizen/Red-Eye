@@ -158,7 +158,7 @@ def render_globe(session_id: str | None):
                 lon=tankers["longitude"],lat=tankers["latitude"],mode="markers",
                 marker=dict(size=7,color="#df554e",opacity=.9,line=dict(width=.5,color="#f3c3bf")),
                 customdata=tankers[["mmsi","ship_name","sog","destination"]].fillna("").values,
-                hovertemplate="<b>Possible tanker · AIS type 80–89</b><br>%{customdata[1]} · MMSI %{customdata[0]}<br>%{lat:.3f}, %{lon:.3f}<br>Speed: %{customdata[2]} kn<br>Destination: %{customdata[3]}<extra></extra>",
+                hovertemplate="<b>Tanker-class vessel · AIS type 80–89</b><br>%{customdata[1]} · MMSI %{customdata[0]}<br>%{lat:.3f}, %{lon:.3f}<br>Speed: %{customdata[2]} kn<br>Destination: %{customdata[3]}<extra></extra>",
                 name="AIS type 80–89",
             ))
     fig.update_layout(
@@ -326,19 +326,19 @@ with tabs[2]:
             vessel_df = pd.DataFrame(vessel_records).sort_values("retrieved_at")
             latest_vessels = vessel_df.drop_duplicates("mmsi", keep="last").copy()
             latest_vessels["vessel_class"] = latest_vessels["ship_type"].apply(
-                lambda value: "Tanker (AIS 80–89)" if pd.notna(value) and 80 <= int(value) <= 89
+                lambda value: "Tanker-class (AIS 80–89)" if pd.notna(value) and 80 <= int(value) <= 89
                 else ("Not reported" if pd.isna(value) else "Other AIS type")
             )
-            tanker_count = int(latest_vessels["vessel_class"].eq("Tanker (AIS 80–89)").sum())
+            tanker_count = int(latest_vessels["vessel_class"].eq("Tanker-class (AIS 80–89)").sum())
             summary = st.columns(3)
             summary[0].metric("Unique MMSIs observed", f"{len(latest_vessels):,}")
-            summary[1].metric("AIS-classified tankers", f"{tanker_count:,}")
+            summary[1].metric("Tanker-class vessels", f"{tanker_count:,}")
             summary[2].metric("Position messages stored", f"{len(vessel_records):,}")
-            st.caption("AIS type codes 80–89 identify tanker vessel categories. A missing type is not assumed to be a tanker.")
+            st.caption("AIS type codes 80–89 identify tanker-class vessel categories, not confirmed crude-oil cargo. A missing type is not assumed to be a tanker.")
             vessel_fig = go.Figure()
             for label, subset, color in (
-                ("AIS-classified tankers", latest_vessels[latest_vessels["vessel_class"]=="Tanker (AIS 80–89)"], "#df554e"),
-                ("Other / unknown AIS types", latest_vessels[latest_vessels["vessel_class"]!="Tanker (AIS 80–89)"], "#70b9c8"),
+                ("Tanker-class vessels", latest_vessels[latest_vessels["vessel_class"]=="Tanker-class (AIS 80–89)"], "#df554e"),
+                ("Other / unknown AIS types", latest_vessels[latest_vessels["vessel_class"]!="Tanker-class (AIS 80–89)"], "#70b9c8"),
             ):
                 if not subset.empty:
                     vessel_fig.add_trace(go.Scattergeo(
