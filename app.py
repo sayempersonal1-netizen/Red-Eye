@@ -129,6 +129,7 @@ def metric_row(session_id: str | None):
 def render_globe(session_id: str | None):
     points = thermal_detections(session_id=session_id, limit=5000) if session_id else []
     fig = go.Figure()
+    rows = points
     if points:
         df = pd.DataFrame(points)
         fig.add_trace(go.Scattergeo(
@@ -153,7 +154,7 @@ def render_globe(session_id: str | None):
         ),
         legend=dict(orientation="h",y=1.02,x=0.02),
     )
-    return fig, len(points)
+    return fig, len(points), rows
 
 def source_freshness(session_id: str | None):
     if not session_id:
@@ -216,8 +217,24 @@ with tabs[0]:
     successful = sum(1 for r in runs if r["status"] == "success")
     st.markdown("#### Global observation globe")
     st.caption("Rotate and inspect the Earth. Thermal detections are satellite fire/heat observations, not proof of an oil facility incident.")
-    globe, npoints = render_globe(sid)
-    st.plotly_chart(globe, use_container_width=True, config={"displayModeBar": True, "scrollZoom": True})
+    globe, npoints, globe_rows = render_globe(sid)
+    selected = st.plotly_chart(globe, use_container_width=True, config={"displayModeBar": True, "scrollZoom": True},
+                               on_select="rerun", selection_mode="points")
+    try:
+        chosen = selected["selection"]["points"]
+        if chosen:
+            index = int(chosen[0]["point_index"])
+            if 0 <= index < len(globe_rows):
+                record = globe_rows[index]
+                st.markdown("**Selected thermal observation**")
+                detail_cols = st.columns(4)
+                detail_cols[0].metric("Latitude", f"{record['latitude']:.4f}")
+                detail_cols[1].metric("Longitude", f"{record['longitude']:.4f}")
+                detail_cols[2].metric("FRP", f"{record['frp'] or 0:.2f} MW")
+                detail_cols[3].metric("Confidence", str(record['confidence'] or "Unknown"))
+                st.caption(f"Acquired {record['acquired_at']} · {record['satellite'] or 'Satellite unknown'} · This is a thermal detection, not a confirmed oil incident")
+    except (KeyError, IndexError, TypeError, ValueError):
+        pass
     if sid and npoints:
         st.caption(f"{npoints:,} NASA FIRMS thermal observations in this session · not confirmed oil-sector events")
     elif sid:
