@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import math
-from datetime import datetime, timezone
-
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 from red_eye.core import (
-    credentials_status, get_active_session, get_latest_session, init_db, latest_value,
+    credentials_status, get_active_session, get_latest_session, init_db,
     observations, provider_runs, session_progress, start_scheduler, start_session,
     thermal_detections, vessel_positions,
 )
