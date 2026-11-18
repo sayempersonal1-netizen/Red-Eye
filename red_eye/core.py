@@ -486,10 +486,14 @@ def collect_cycle(session_id: str, cycle: int, secrets_obj: Any = None) -> None:
             ("FRED", lambda: _fred_series(configured["FRED"], "DCOILBRENTEU", "BRENT")),
         ])
     elif configured["Alpha Vantage"] and not configured["EIA"]:
-        jobs.extend([
-            ("Alpha Vantage", lambda: _alphavantage_series(configured["Alpha Vantage"], "WTI", "WTI")),
-            ("Alpha Vantage", lambda: _alphavantage_series(configured["Alpha Vantage"], "BRENT", "BRENT")),
-        ])
+        if cycle == 1:
+            jobs.extend([
+                ("Alpha Vantage", lambda: _alphavantage_series(configured["Alpha Vantage"], "WTI", "WTI")),
+                ("Alpha Vantage", lambda: _alphavantage_series(configured["Alpha Vantage"], "BRENT", "BRENT")),
+            ])
+        else:
+            _record_run(session_id, cycle, "Alpha Vantage", "skipped", iso(),
+                        "Daily commodity feed queried once at session start; no new request this cycle.")
     if configured["NASA FIRMS"]:
         jobs.append(("NASA FIRMS", lambda: _firms(configured["NASA FIRMS"])))
     if secret("AISSTREAM_API_KEY", secrets_obj):
