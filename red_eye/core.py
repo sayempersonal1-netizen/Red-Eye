@@ -24,6 +24,7 @@ HTTP.headers.update({"User-Agent": "RED-EYE/0.1 (+oil-intelligence; contact: pro
 _DB_LOCK = threading.RLock()
 _SCHEDULER_LOCK = threading.Lock()
 _SCHEDULER_STARTED = False
+_SECRET_VALUES: dict[str, str] = {}
 
 
 def now_utc() -> datetime:
@@ -327,7 +328,7 @@ def scheduler_loop() -> None:
                     cycle = int(session["next_cycle"])
                     due = start + timedelta(seconds=(cycle - 1) * CYCLE_SECONDS)
                     if now >= due:
-                        collect_cycle(session["id"], cycle)
+                        collect_cycle(session["id"], cycle, _SECRET_VALUES)
                 elif int(session["completed_cycles"]) >= TOTAL_CYCLES:
                     stop_expired_session(session)
         except Exception:
@@ -336,26 +337,29 @@ def scheduler_loop() -> None:
         time.sleep(5)
 
 
-def start_scheduler() -> None:
-    global _SCHEDULER_STARTED
+def start_scheduler(secrets_obj: Any = None) -> None:
+    global _SCHEDULER_STARTED, _SECRET_VALUES
     with _SCHEDULER_LOCK:
         if _SCHEDULER_STARTED:
             return
+        names = ("EIA_API_KEY", "FRED_API_KEY", "NASA_FIRMS_MAP_KEY", "FIRMS_MAP_KEY")
+        _SECRET_VALUES = {name: secret(name, secrets_obj) for name in names}
         thread = threading.Thread(target=scheduler_loop, name="red-eye-live-collector", daemon=True)
         thread.start()
         _SCHEDULER_STARTED = True
 
 
-def observations(metric: str | None = None, limit: int = 300) -> list[dict[str, Any]]:
+def observations(metric: str | None = None, limit: int = 300, session_id: str | None = None) -> list[dict[str, Any]]:
     init_db()
+    clauses, params = [], []
+    if metric:
+        clauses.append("metric=?"); params.append(metric)
+    if session_id:
+        clauses.append("session_id=?"); params.append(session_id)
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+    params.append(limit)
     with db() as conn:
-        if metric:
-            rows = conn.execute(
-                "SELECT * FROM observations WHERE metric=? ORDER BY observed_at DESC, id DESC LIMIT ?",
-                (metric, limit),
-            ).fetchall()
-        else:
-            rows = conn.execute("SELECT * FROM observations ORDER BY retrieved_at DESC LIMIT ?", (limit,)).fetchall()
+        rows = conn.execute(f"SELECT * FROM observations{where} ORDER BY observed_at DESC, id DESC LIMIT ?", params).fetchall()
     return [dict(row) for row in rows]
 
 
@@ -366,12 +370,13 @@ def provider_runs(limit: int = 50) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def thermal_detections(limit: int = 12000) -> list[dict[str, Any]]:
+def thermal_detections(limit: int = 12000, session_id: str | None = None) -> list[dict[str, Any]]:
     init_db()
     with db() as conn:
-        rows = conn.execute(
-            "SELECT * FROM thermal_detections ORDER BY acquired_at DESC LIMIT ?", (limit,)
-        ).fetchall()
+        if session_id:
+            rows = conn.execute("SELECT * FROM thermal_detections WHERE session_id=? ORDER BY acquired_at DESC LIMIT ?", (session_id, limit)).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM thermal_detections ORDER BY acquired_at DESC LIMIT ?", (limit,)).fetchall()
     return [dict(row) for row in rows]
 
 
