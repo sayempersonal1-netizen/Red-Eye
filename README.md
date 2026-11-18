@@ -34,7 +34,7 @@ Supported in this build:
 - **NASA FIRMS** — global VIIRS thermal/fire detections for the previous 24 hours
 - **AISstream** — bounded 8-second global WebSocket samples, capped at 500 received messages per collection cycle; position and available static vessel fields are stored
 
-The app reports provider errors and missing credentials. It never substitutes synthetic figures. EIA also supplies weekly U.S. commercial crude stocks (WCESTUS1, excluding the Strategic Petroleum Reserve) and weekly U.S. crude production (WCRFPUS2). These are national aggregate series, not measurements of individual tanks or global output. NASA FIRMS detections are thermal observations, not verified oil-sector incidents.
+The app reports provider errors and missing credentials. It never substitutes synthetic figures. EIA also supplies weekly U.S. commercial crude stocks (WCESTUS1, excluding the Strategic Petroleum Reserve), crude production (WCRFPUS2), imports (WCRIMUS2), exports (WCREXUS2), refinery crude inputs (WCRRIUS2) and refinery utilization (WPULEUS3). Monthly world liquids production (PAPR_WORLD) and consumption (PATC_WORLD) come from EIA STEO and are labelled as model estimates/forecasts, not real-time physical-flow measurements. These are national or global aggregate series, not measurements of individual tanks or facilities. NASA FIRMS detections are thermal observations, not verified oil-sector incidents.
 
 Provider documentation: [EIA API v2](https://www.eia.gov/opendata/documentation.php), [FRED API](https://fred.stlouisfed.org/docs/api/fred/), [Alpha Vantage commodity documentation](https://www.alphavantage.co/documentation/), [NASA FIRMS API](https://firms.modaps.eosdis.nasa.gov/api/), [AISstream documentation](https://www.aisstream.io/documentation/).
 
@@ -57,7 +57,7 @@ A process-local background worker can keep collecting while the browser is close
 
 ## Current scope and explicit gaps
 
-Implemented: oil workspace shell, live session control, server-side 5-minute scheduler, EIA/FRED/Alpha Vantage benchmark ingestion, EIA weekly U.S. crude stocks and production, NASA FIRMS thermal observation ingestion, bounded AISstream vessel sampling, vessel position history and vessel profiles, source health, session-scoped metrics, historical observation table and CSV export, interactive orthographic globe, responsive dark UI.
+Implemented: oil workspace shell, live session control, server-side 5-minute scheduler, EIA/FRED/Alpha Vantage benchmark ingestion, EIA weekly U.S. stocks, production, imports, exports and refinery indicators, EIA STEO monthly world liquids balance, NASA FIRMS thermal observation ingestion, bounded AISstream vessel sampling, vessel position history and vessel profiles, source health, session-scoped metrics, historical observation table and CSV export, interactive orthographic globe, responsive dark UI.
 
 Not yet implemented: continuous vessel tracking and tanker cargo verification, global facility discovery, tank fill estimation, refinery/pipeline asset graph, trade flows, company ownership/financial profiles, cross-source entity resolution, AI-generated intelligence assessments, alerts/watchlists and report generation. Those capabilities must be built on verified source coverage; they are not represented by fake map markers or placeholder values.
 
