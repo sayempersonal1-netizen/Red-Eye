@@ -454,6 +454,13 @@ with tabs[5]:
         st.download_button("Export observations CSV",csv_data,"red-eye-observations.csv","text/csv")
     else:
         st.caption("No stored observations yet")
+    vessel_history = vessel_positions(limit=1000)
+    if vessel_history:
+        st.markdown("#### Historical vessel observations")
+        vh = pd.DataFrame(vessel_history)[["ship_name","mmsi","ship_type","latitude","longitude","sog","cog","destination","observed_at","retrieved_at"]]
+        vh.columns = ["Vessel","MMSI","AIS type","Latitude","Longitude","Speed kn","Course °","Destination","Observed at","Retrieved at"]
+        st.dataframe(vh,hide_index=True,use_container_width=True)
+        st.download_button("Export vessel history CSV",vh.to_csv(index=False).encode("utf-8"),"red-eye-vessel-history.csv","text/csv")
     if latest_session:
         st.markdown("#### Last collection session")
         st.json({k:latest_session.get(k) for k in ("started_at","ends_at","status","completed_cycles","last_cycle_at")})
