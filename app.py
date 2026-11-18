@@ -105,9 +105,6 @@ with st.sidebar:
     st.caption("Session length · 60 minutes")
     st.caption("Collection interval · 5 minutes")
 
-active = get_active_session()
-latest_session = get_latest_session()
-
 def fmt_time(seconds: int) -> str:
     seconds = max(0, int(seconds))
     return f"{seconds // 60:02d}:{seconds % 60:02d}"
@@ -442,6 +439,7 @@ with tabs[4]:
     st.caption("A detected credential is not proof of successful authentication. A successful provider check is recorded only after a real request succeeds.")
 
 with tabs[5]:
+    latest_session = get_latest_session()
     st.markdown("#### Stored observations")
     st.caption("Historical records are retained separately from the live workspace. Values below are actual provider returns, with source and observation date.")
     history = observations(limit=1000)
