@@ -65,7 +65,7 @@ def connection():
 
 
 def init_db() -> None:
-    with _DB_LOCK, db() as conn:
+    with _DB_LOCK, connection() as conn:
         conn.executescript("""
         CREATE TABLE IF NOT EXISTS live_sessions (
             id TEXT PRIMARY KEY,
@@ -148,7 +148,7 @@ def get_active_session() -> dict[str, Any] | None:
 
 def get_latest_session() -> dict[str, Any] | None:
     init_db()
-    with db() as conn:
+    with connection() as conn:
         row = conn.execute("SELECT * FROM live_sessions ORDER BY started_at DESC LIMIT 1").fetchone()
     return dict(row) if row else None
 
@@ -168,7 +168,7 @@ def start_session() -> dict[str, Any]:
         "completed_cycles": 0,
         "last_cycle_at": None,
     }
-    with _DB_LOCK, db() as conn:
+    with _DB_LOCK, connection() as conn:
         conn.execute(
             "INSERT INTO live_sessions (id,started_at,ends_at,status,next_cycle,completed_cycles,last_cycle_at) VALUES (?,?,?,?,?,?,?)",
             (record["id"], record["started_at"], record["ends_at"], "active", 1, 0, None),
@@ -179,13 +179,13 @@ def start_session() -> dict[str, Any]:
 
 def stop_expired_session(session: dict[str, Any]) -> None:
     if now_utc() >= (parse_time(session.get("ends_at")) or now_utc()):
-        with _DB_LOCK, db() as conn:
+        with _DB_LOCK, connection() as conn:
             conn.execute("UPDATE live_sessions SET status='completed' WHERE id=? AND status='active'", (session["id"],))
             conn.commit()
 
 
 def _record_run(session_id: str, cycle: int, provider: str, status: str, started: str, detail: str = "") -> None:
-    with _DB_LOCK, db() as conn:
+    with _DB_LOCK, connection() as conn:
         conn.execute(
             "INSERT INTO provider_runs(session_id,cycle_number,provider,status,started_at,finished_at,detail) VALUES(?,?,?,?,?,?,?)",
             (session_id, cycle, provider, status, started, iso(), detail[:500]),
@@ -195,7 +195,7 @@ def _record_run(session_id: str, cycle: int, provider: str, status: str, started
 
 def _record_observation(session_id: str, cycle: int, provider: str, metric: str, value: float,
                         unit: str, observed_at: str, metadata: dict[str, Any] | None = None) -> None:
-    with _DB_LOCK, db() as conn:
+    with _DB_LOCK, connection() as conn:
         conn.execute(
             "INSERT OR IGNORE INTO observations(session_id,cycle_number,provider,metric,value,unit,observed_at,retrieved_at,metadata_json) VALUES(?,?,?,?,?,?,?,?,?)",
             (session_id, cycle, provider, metric, float(value), unit, observed_at, iso(),
@@ -282,7 +282,7 @@ def _firms(api_key: str) -> tuple[int, str]:
     rows = list(reader)
     inserted = 0
     retrieved = iso()
-    with _DB_LOCK, db() as conn:
+    with _DB_LOCK, connection() as conn:
         for row in rows[:12000]:
             try:
                 lat = float(row.get("latitude", ""))
@@ -349,7 +349,7 @@ def collect_cycle(session_id: str, cycle: int, secrets_obj: Any = None) -> None:
             except Exception as exc:
                 _record_run(session_id, cycle, provider, "error", started, f"Collection failed: {type(exc).__name__}")
 
-    with _DB_LOCK, db() as conn:
+    with _DB_LOCK, connection() as conn:
         conn.execute(
             "UPDATE live_sessions SET completed_cycles=?, next_cycle=?, last_cycle_at=? WHERE id=?",
             (cycle, cycle + 1, iso(), session_id),
@@ -401,21 +401,21 @@ def observations(metric: str | None = None, limit: int = 300, session_id: str | 
         clauses.append("session_id=?"); params.append(session_id)
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     params.append(limit)
-    with db() as conn:
+    with connection() as conn:
         rows = conn.execute(f"SELECT * FROM observations{where} ORDER BY observed_at DESC, id DESC LIMIT ?", params).fetchall()
     return [dict(row) for row in rows]
 
 
 def provider_runs(limit: int = 50) -> list[dict[str, Any]]:
     init_db()
-    with db() as conn:
+    with connection() as conn:
         rows = conn.execute("SELECT * FROM provider_runs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     return [dict(row) for row in rows]
 
 
 def thermal_detections(limit: int = 12000, session_id: str | None = None) -> list[dict[str, Any]]:
     init_db()
-    with db() as conn:
+    with connection() as conn:
         if session_id:
             rows = conn.execute("SELECT * FROM thermal_detections WHERE session_id=? ORDER BY acquired_at DESC LIMIT ?", (session_id, limit)).fetchall()
         else:
