@@ -143,6 +143,10 @@ def get_active_session() -> dict[str, Any] | None:
         row = conn.execute(
             "SELECT * FROM live_sessions WHERE status='active' ORDER BY started_at DESC LIMIT 1"
         ).fetchone()
+        if row and parse_time(row["ends_at"]) and now_utc() >= parse_time(row["ends_at"]):
+            conn.execute("UPDATE live_sessions SET status='completed' WHERE id=? AND status='active'", (row["id"],))
+            conn.commit()
+            return None
     return dict(row) if row else None
 
 
