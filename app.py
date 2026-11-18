@@ -80,7 +80,7 @@ div[data-testid="stAlert"] { border-radius:9px; }
 """, unsafe_allow_html=True)
 
 init_db()
-start_scheduler()
+start_scheduler(st.secrets)
 
 with st.sidebar:
     st.markdown('<div class="brand">RED<span> / </span>EYE</div>', unsafe_allow_html=True)
