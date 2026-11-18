@@ -351,7 +351,7 @@ with tabs[4]:
     rows=[]
     for name,ready in configured.items():
         state = "Credential detected" if ready else "Credential missing"
-        status = "Available to collector" if name in ("EIA","FRED","NASA FIRMS") and ready else ("Detected; adapter not enabled" if ready else "Not configured")
+        status = "Available to collector" if name in ("EIA","FRED","NASA FIRMS","Alpha Vantage") and ready else ("Detected; adapter not enabled" if ready else "Not configured")
         rows.append({"Provider":name,"Credential":state,"Integration status":status})
     st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
     st.caption("A detected credential is not proof of successful authentication. A successful provider check is recorded only after a real request succeeds.")
