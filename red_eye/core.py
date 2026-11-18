@@ -1,0 +1,404 @@
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+import sqlite3
+import threading
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import requests
+
+UTC = timezone.utc
+DB_PATH = Path(os.getenv("RED_EYE_DB_PATH", "data/red_eye.sqlite3"))
+CYCLE_SECONDS = 300
+SESSION_SECONDS = 3600
+TOTAL_CYCLES = 12
+HTTP = requests.Session()
+HTTP.headers.update({"User-Agent": "RED-EYE/0.1 (+oil-intelligence; contact: project operator)"})
+_DB_LOCK = threading.RLock()
+_SCHEDULER_LOCK = threading.Lock()
+_SCHEDULER_STARTED = False
+
+
+def now_utc() -> datetime:
+    return datetime.now(UTC)
+
+
+def iso(value: datetime | None = None) -> str:
+    return (value or now_utc()).astimezone(UTC).isoformat(timespec="seconds")
+
+
+def parse_time(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+    except (TypeError, ValueError):
+        return None
+
+
+def db() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=20, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=20000")
+    return conn
+
+
+def init_db() -> None:
+    with _DB_LOCK, db() as conn:
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS live_sessions (
+            id TEXT PRIMARY KEY,
+            started_at TEXT NOT NULL,
+            ends_at TEXT NOT NULL,
+            status TEXT NOT NULL,
+            next_cycle INTEGER NOT NULL DEFAULT 1,
+            completed_cycles INTEGER NOT NULL DEFAULT 0,
+            last_cycle_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS provider_runs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            cycle_number INTEGER NOT NULL,
+            provider TEXT NOT NULL,
+            status TEXT NOT NULL,
+            started_at TEXT NOT NULL,
+            finished_at TEXT,
+            detail TEXT
+        );
+        CREATE TABLE IF NOT EXISTS observations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            cycle_number INTEGER NOT NULL,
+            provider TEXT NOT NULL,
+            metric TEXT NOT NULL,
+            value REAL NOT NULL,
+            unit TEXT,
+            observed_at TEXT,
+            retrieved_at TEXT NOT NULL,
+            metadata_json TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_obs_metric_time ON observations(metric, observed_at);
+        CREATE INDEX IF NOT EXISTS idx_runs_session ON provider_runs(session_id, cycle_number);
+        CREATE TABLE IF NOT EXISTS thermal_detections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL,
+            cycle_number INTEGER NOT NULL,
+            latitude REAL NOT NULL,
+            longitude REAL NOT NULL,
+            confidence TEXT,
+            frp REAL,
+            acquired_at TEXT,
+            satellite TEXT,
+            instrument TEXT,
+            retrieved_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_thermal_session ON thermal_detections(session_id, acquired_at);
+        """)
+        conn.commit()
+
+
+def secret(name: str, secrets_obj: Any = None) -> str:
+    value = os.getenv(name, "")
+    if value:
+        return value.strip()
+    if secrets_obj is not None:
+        try:
+            return str(secrets_obj.get(name, "")).strip()
+        except Exception:
+            return ""
+    return ""
+
+
+def get_active_session() -> dict[str, Any] | None:
+    init_db()
+    with db() as conn:
+        row = conn.execute(
+            "SELECT * FROM live_sessions WHERE status='active' ORDER BY started_at DESC LIMIT 1"
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def get_latest_session() -> dict[str, Any] | None:
+    init_db()
+    with db() as conn:
+        row = conn.execute("SELECT * FROM live_sessions ORDER BY started_at DESC LIMIT 1").fetchone()
+    return dict(row) if row else None
+
+
+def start_session() -> dict[str, Any]:
+    init_db()
+    current = get_active_session()
+    if current:
+        return current
+    started = now_utc()
+    record = {
+        "id": str(uuid.uuid4()),
+        "started_at": iso(started),
+        "ends_at": iso(started + timedelta(seconds=SESSION_SECONDS)),
+        "status": "active",
+        "next_cycle": 1,
+        "completed_cycles": 0,
+        "last_cycle_at": None,
+    }
+    with _DB_LOCK, db() as conn:
+        conn.execute(
+            "INSERT INTO live_sessions (id,started_at,ends_at,status,next_cycle,completed_cycles,last_cycle_at) VALUES (?,?,?,?,?,?,?)",
+            (record["id"], record["started_at"], record["ends_at"], "active", 1, 0, None),
+        )
+        conn.commit()
+    return record
+
+
+def stop_expired_session(session: dict[str, Any]) -> None:
+    if now_utc() >= (parse_time(session.get("ends_at")) or now_utc()):
+        with _DB_LOCK, db() as conn:
+            conn.execute("UPDATE live_sessions SET status='completed' WHERE id=? AND status='active'", (session["id"],))
+            conn.commit()
+
+
+def _record_run(session_id: str, cycle: int, provider: str, status: str, started: str, detail: str = "") -> None:
+    with _DB_LOCK, db() as conn:
+        conn.execute(
+            "INSERT INTO provider_runs(session_id,cycle_number,provider,status,started_at,finished_at,detail) VALUES(?,?,?,?,?,?,?)",
+            (session_id, cycle, provider, status, started, iso(), detail[:500]),
+        )
+        conn.commit()
+
+
+def _record_observation(session_id: str, cycle: int, provider: str, metric: str, value: float,
+                        unit: str, observed_at: str, metadata: dict[str, Any] | None = None) -> None:
+    with _DB_LOCK, db() as conn:
+        conn.execute(
+            "INSERT INTO observations(session_id,cycle_number,provider,metric,value,unit,observed_at,retrieved_at,metadata_json) VALUES(?,?,?,?,?,?,?,?,?)",
+            (session_id, cycle, provider, metric, float(value), unit, observed_at, iso(),
+             json.dumps(metadata or {}, ensure_ascii=False)[:4000]),
+        )
+        conn.commit()
+
+
+def _eia_series(api_key: str, series: str, metric: str) -> tuple[int, str]:
+    url = "https://api.eia.gov/v2/petroleum/pri/spt/data/"
+    params = [
+        ("api_key", api_key), ("frequency", "daily"), ("data[0]", "value"),
+        ("facets[series][]", series), ("sort[0][column]", "period"),
+        ("sort[0][direction]", "desc"), ("length", "90"),
+    ]
+    response = HTTP.get(url, params=params, timeout=(5, 18))
+    response.raise_for_status()
+    payload = response.json()
+    rows = payload.get("response", {}).get("data", [])
+    count = 0
+    for row in rows:
+        try:
+            value = float(row["value"])
+            period = str(row["period"])
+            if value >= 0:
+                _record_observation(_SESSION_ID[0], _CYCLE[0], "EIA", metric, value, "USD/bbl", period,
+                                    {"series": series, "series_id": row.get("series"), "area": row.get("duoarea")})
+                count += 1
+        except (KeyError, TypeError, ValueError):
+            continue
+    return count, f"{count} daily observations"
+
+
+def _fred_series(api_key: str, series: str, metric: str) -> tuple[int, str]:
+    response = HTTP.get(
+        "https://api.stlouisfed.org/fred/series/observations",
+        params={"series_id": series, "api_key": api_key, "file_type": "json", "sort_order": "desc", "limit": 90},
+        timeout=(5, 18),
+    )
+    response.raise_for_status()
+    rows = response.json().get("observations", [])
+    count = 0
+    for row in rows:
+        try:
+            value = float(row["value"])
+            if value >= 0:
+                _record_observation(_SESSION_ID[0], _CYCLE[0], "FRED", metric, value, "USD/bbl", row["date"],
+                                    {"series": series})
+                count += 1
+        except (KeyError, TypeError, ValueError):
+            continue
+    return count, f"{count} observations"
+
+
+def _firms(api_key: str) -> tuple[int, str]:
+    url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{api_key}/VIIRS_SNPP_NRT/world/1"
+    response = HTTP.get(url, timeout=(8, 30))
+    response.raise_for_status()
+    reader = csv.DictReader(io.StringIO(response.text))
+    rows = list(reader)
+    inserted = 0
+    retrieved = iso()
+    with _DB_LOCK, db() as conn:
+        for row in rows[:12000]:
+            try:
+                lat = float(row.get("latitude", ""))
+                lon = float(row.get("longitude", ""))
+                frp = float(row.get("frp") or 0)
+                acquired = f"{row.get('acq_date', '')}T{str(row.get('acq_time', '0000')).zfill(4)[:2]}:{str(row.get('acq_time', '0000')).zfill(4)[2:]}:00Z"
+                conn.execute(
+                    """INSERT INTO thermal_detections
+                    (session_id,cycle_number,latitude,longitude,confidence,frp,acquired_at,satellite,instrument,retrieved_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (_SESSION_ID[0], _CYCLE[0], lat, lon, row.get("confidence"), frp, acquired,
+                     row.get("satellite"), row.get("instrument"), retrieved),
+                )
+                inserted += 1
+            except (TypeError, ValueError):
+                continue
+        conn.commit()
+    return inserted, f"{inserted} detections; thermal observations only, not verified oil activity"
+
+
+_SESSION_ID = [""]
+_CYCLE = [0]
+
+
+def collect_cycle(session_id: str, cycle: int, secrets_obj: Any = None) -> None:
+    _SESSION_ID[0], _CYCLE[0] = session_id, cycle
+    configured = {
+        "EIA": secret("EIA_API_KEY", secrets_obj),
+        "FRED": secret("FRED_API_KEY", secrets_obj),
+        "NASA FIRMS": secret("NASA_FIRMS_MAP_KEY", secrets_obj) or secret("FIRMS_MAP_KEY", secrets_obj),
+    }
+    jobs = []
+    if configured["EIA"]:
+        jobs.extend([
+            ("EIA", lambda: _eia_series(configured["EIA"], "RWTC", "WTI")),
+            ("EIA", lambda: _eia_series(configured["EIA"], "RBRTE", "BRENT")),
+        ])
+    if configured["FRED"]:
+        jobs.extend([
+            ("FRED", lambda: _fred_series(configured["FRED"], "DCOILWTICO", "WTI")),
+            ("FRED", lambda: _fred_series(configured["FRED"], "DCOILBRENTEU", "BRENT")),
+        ])
+    if configured["NASA FIRMS"]:
+        jobs.append(("NASA FIRMS", lambda: _firms(configured["NASA FIRMS"])))
+
+    if not jobs:
+        _record_run(session_id, cycle, "Provider configuration", "not_configured", iso(),
+                    "No supported API credentials found. Add EIA_API_KEY, FRED_API_KEY or NASA_FIRMS_MAP_KEY in Streamlit secrets.")
+    else:
+        for provider, job in jobs:
+            started = iso()
+            try:
+                count, detail = job()
+                _record_run(session_id, cycle, provider, "success" if count else "empty", started, detail)
+            except requests.HTTPError as exc:
+                status = getattr(exc.response, "status_code", "HTTP error")
+                _record_run(session_id, cycle, provider, "error", started, f"Provider returned {status}")
+            except requests.RequestException as exc:
+                _record_run(session_id, cycle, provider, "error", started, f"Network error: {type(exc).__name__}")
+            except (ValueError, KeyError, TypeError) as exc:
+                _record_run(session_id, cycle, provider, "error", started, f"Invalid provider response: {type(exc).__name__}")
+            except Exception as exc:
+                _record_run(session_id, cycle, provider, "error", started, f"Collection failed: {type(exc).__name__}")
+
+    with _DB_LOCK, db() as conn:
+        conn.execute(
+            "UPDATE live_sessions SET completed_cycles=?, next_cycle=?, last_cycle_at=? WHERE id=?",
+            (cycle, cycle + 1, iso(), session_id),
+        )
+        conn.commit()
+
+
+def scheduler_loop() -> None:
+    while True:
+        try:
+            session = get_active_session()
+            if session:
+                end = parse_time(session["ends_at"])
+                start = parse_time(session["started_at"])
+                now = now_utc()
+                if end and now >= end:
+                    stop_expired_session(session)
+                elif start and int(session["next_cycle"]) <= TOTAL_CYCLES:
+                    cycle = int(session["next_cycle"])
+                    due = start + timedelta(seconds=(cycle - 1) * CYCLE_SECONDS)
+                    if now >= due:
+                        collect_cycle(session["id"], cycle)
+                elif int(session["completed_cycles"]) >= TOTAL_CYCLES:
+                    stop_expired_session(session)
+        except Exception:
+            # Keep the worker alive; individual provider failures are recorded above.
+            pass
+        time.sleep(5)
+
+
+def start_scheduler() -> None:
+    global _SCHEDULER_STARTED
+    with _SCHEDULER_LOCK:
+        if _SCHEDULER_STARTED:
+            return
+        thread = threading.Thread(target=scheduler_loop, name="red-eye-live-collector", daemon=True)
+        thread.start()
+        _SCHEDULER_STARTED = True
+
+
+def observations(metric: str | None = None, limit: int = 300) -> list[dict[str, Any]]:
+    init_db()
+    with db() as conn:
+        if metric:
+            rows = conn.execute(
+                "SELECT * FROM observations WHERE metric=? ORDER BY observed_at DESC, id DESC LIMIT ?",
+                (metric, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM observations ORDER BY retrieved_at DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def provider_runs(limit: int = 50) -> list[dict[str, Any]]:
+    init_db()
+    with db() as conn:
+        rows = conn.execute("SELECT * FROM provider_runs ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def thermal_detections(limit: int = 12000) -> list[dict[str, Any]]:
+    init_db()
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT * FROM thermal_detections ORDER BY acquired_at DESC LIMIT ?", (limit,)
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def latest_value(metric: str) -> dict[str, Any] | None:
+    rows = observations(metric, 1)
+    return rows[0] if rows else None
+
+
+def session_progress(session: dict[str, Any] | None) -> dict[str, Any]:
+    if not session:
+        return {"active": False, "remaining": 0, "completed": 0, "next_cycle": None}
+    end = parse_time(session["ends_at"])
+    remaining = max(0, int((end - now_utc()).total_seconds())) if end else 0
+    return {
+        "active": session["status"] == "active" and remaining > 0,
+        "remaining": remaining,
+        "completed": int(session.get("completed_cycles", 0)),
+        "next_cycle": int(session.get("next_cycle", 1)),
+    }
+
+
+def credentials_status(secrets_obj: Any = None) -> dict[str, bool]:
+    return {
+        "EIA": bool(secret("EIA_API_KEY", secrets_obj)),
+        "FRED": bool(secret("FRED_API_KEY", secrets_obj)),
+        "NASA FIRMS": bool(secret("NASA_FIRMS_MAP_KEY", secrets_obj) or secret("FIRMS_MAP_KEY", secrets_obj)),
+        "Alpha Vantage": bool(secret("ALPHAVANTAGE_API_KEY", secrets_obj) or secret("ALPHA_VANTAGE_API_KEY", secrets_obj)),
+        "AISstream": bool(secret("AISSTREAM_API_KEY", secrets_obj)),
+        "OpenWeather": bool(secret("OPENWEATHER_API_KEY", secrets_obj)),
+    }
