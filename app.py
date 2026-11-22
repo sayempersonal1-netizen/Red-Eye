@@ -4,6 +4,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+from red_eye.assets import ASSET_TYPES, discover_assets, get_asset, list_assets, resolve_place_bbox
+
 from red_eye.core import (
     credentials_status, get_active_session, get_latest_session, init_db,
     observations, provider_runs, session_progress, start_scheduler, start_session,
@@ -426,6 +428,95 @@ with tabs[2]:
 
 with tabs[3]:
     st.markdown("#### Storage, terminals and infrastructure")
+    st.markdown("##### Discover individual oil assets")
+    st.caption("Search OpenStreetMap by place name. This is an explicit lookup; it does not run when RED EYE opens. Results are mapped records, not proof that a facility is currently operating.")
+    with st.form("osm_oil_asset_search", clear_on_submit=False):
+        place_query = st.text_input(
+            "Place, port or industrial area",
+            placeholder="e.g. Ras Tanura, Saudi Arabia",
+            help="Use a city, port, refinery area or smaller region. Very large areas must be narrowed.",
+        )
+        search_assets_clicked = st.form_submit_button("SEARCH OIL ASSETS", type="primary", use_container_width=True)
+    if search_assets_clicked:
+        try:
+            with st.spinner("Resolving location and querying mapped oil infrastructure…"):
+                resolved_place, search_bbox = resolve_place_bbox(place_query)
+                search_result = discover_assets(search_bbox)
+            st.session_state["red_eye_asset_search"] = {
+                "place": resolved_place,
+                "bbox": search_bbox,
+                "searched_at": search_result["searched_at"],
+                "count": search_result["count"],
+            }
+            st.success(f"Found {search_result['count']:,} mapped oil-sector assets in the selected area.")
+        except Exception as exc:
+            st.error(str(exc))
+    search_meta = st.session_state.get("red_eye_asset_search")
+    if search_meta:
+        st.caption(f"Last lookup: {search_meta['place']} · {search_meta['searched_at']} UTC · {search_meta['count']:,} mapped assets returned")
+    saved_assets = list_assets(limit=5000)
+    if saved_assets:
+        type_options = ["All asset types", *ASSET_TYPES]
+        chosen_type = st.selectbox("Filter asset catalogue", type_options, key="red_eye_asset_type_filter")
+        visible_assets = [a for a in saved_assets if chosen_type == "All asset types" or a["asset_type"] == chosen_type]
+        st.caption(f"{len(visible_assets):,} matching records · {len(saved_assets):,} saved mapped assets")
+        if visible_assets:
+            asset_df = pd.DataFrame([{
+                "Asset": a["name"],
+                "Type": a["asset_type"],
+                "Latitude": round(a["latitude"], 5),
+                "Longitude": round(a["longitude"], 5),
+                "OSM updated": a["source_updated_at"] or "Not supplied",
+                "Last checked": a["last_seen_at"],
+            } for a in visible_assets])
+            st.dataframe(asset_df, hide_index=True, use_container_width=True)
+            asset_choices = [a["asset_id"] for a in visible_assets]
+            asset_names = {a["asset_id"]: f"{a['name']} · {a['asset_type']}" for a in visible_assets}
+            chosen_asset_id = st.selectbox(
+                "Open asset profile",
+                asset_choices,
+                format_func=lambda value: asset_names[value],
+                key="red_eye_asset_profile_select",
+            )
+            selected_asset = get_asset(chosen_asset_id)
+            if selected_asset:
+                st.markdown("**Asset profile**")
+                profile_cols = st.columns(4)
+                profile_cols[0].metric("Classification", selected_asset["asset_type"])
+                profile_cols[1].metric("Latitude", f"{selected_asset['latitude']:.5f}")
+                profile_cols[2].metric("Longitude", f"{selected_asset['longitude']:.5f}")
+                profile_cols[3].metric("OSM object", f"{selected_asset['osm_type']} / {selected_asset['osm_id']}")
+                st.caption(f"Source: {selected_asset['source']} · Map record last edited: {selected_asset['source_updated_at'] or 'Not supplied'} · First seen by RED EYE: {selected_asset['first_seen_at']} · Last checked: {selected_asset['last_seen_at']}")
+                st.link_button("Open original OpenStreetMap record", selected_asset["source_url"])
+                st.markdown("**Source tags / raw mapped attributes**")
+                st.json(selected_asset["tags"], expanded=False)
+            asset_fig = go.Figure(go.Scattergeo(
+                lon=[a["longitude"] for a in visible_assets],
+                lat=[a["latitude"] for a in visible_assets],
+                text=[a["name"] for a in visible_assets],
+                customdata=[a["asset_type"] for a in visible_assets],
+                mode="markers",
+                marker=dict(size=8, color="#df554e", opacity=.82, line=dict(width=.6, color="#f0c0bc")),
+                hovertemplate="<b>%{text}</b><br>%{customdata}<br>%{lat:.4f}, %{lon:.4f}<extra></extra>",
+                name="Mapped oil assets",
+            ))
+            asset_fig.update_layout(
+                height=390, margin=dict(l=0, r=0, t=8, b=0),
+                paper_bgcolor="#11161d", plot_bgcolor="#11161d",
+                font=dict(color="#a9b5c0", size=11),
+                geo=dict(
+                    projection=dict(type="equirectangular"), fitbounds="locations",
+                    showland=True, landcolor="#27323b", showocean=True, oceancolor="#0b1721",
+                    showcoastlines=True, coastlinecolor="#61717d",
+                    showcountries=True, countrycolor="#3d4a55", bgcolor="#11161d",
+                ),
+            )
+            st.plotly_chart(asset_fig, use_container_width=True, alt="Mapped oil-sector assets discovered from OpenStreetMap")
+        else:
+            st.info("No saved assets match this filter.")
+    else:
+        st.info("No oil-sector asset records have been discovered yet. Search a port, industrial area or city above to begin building the asset catalogue.")
+    st.caption("Coverage is limited to what OpenStreetMap contributors have mapped. A missing record does not mean an asset does not exist. Names, capacities, ownership and operating status are not inferred when the source does not provide them.")
     session = get_active_session()
     sid = session["id"] if session else None
     if not sid:
