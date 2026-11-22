@@ -636,4 +636,5 @@ def credentials_status(secrets_obj: Any = None) -> dict[str, bool]:
         "AISstream": bool(secret("AISSTREAM_API_KEY", secrets_obj)),
         "OpenWeather": bool(secret("OPENWEATHER_API_KEY", secrets_obj)),
         "Planet": bool(secret("PLANET_API_KEY", secrets_obj) or secret("PL_API_KEY", secrets_obj)),
+        "OPIE": bool(secret("OPIE_API_KEY", secrets_obj) or secret("OPIE_KEY", secrets_obj)),
     }
