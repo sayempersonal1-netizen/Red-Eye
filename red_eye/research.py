@@ -128,3 +128,19 @@ def operational_weather(latitude: float, longitude: float, api_key: str, *, http
         "source":"OpenWeather Current Weather API",
         "source_url":"https://openweathermap.org/current",
     }
+
+
+
+def opie_auth_check(api_key: str, *, http: Any = HTTP) -> dict[str, Any]:
+    """Call only OPIE's documented authentication ping; no undocumented data routes."""
+    key=str(api_key or "").strip()
+    if not key: raise ValueError("OPIE API key is not configured.")
+    response=http.get("https://api.opie.earth/opie/pingauth",
+        headers={"opie-key":key,"Accept":"application/json"},timeout=(8,20))
+    response.raise_for_status()
+    try:
+        payload=response.json()
+    except ValueError:
+        payload={"response_text":response.text[:500]}
+    return {"authenticated":True,"source":"OPIE Earth Data API",
+            "endpoint":"https://api.opie.earth/opie/pingauth","response":payload}
