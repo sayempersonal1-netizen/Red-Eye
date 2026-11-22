@@ -7,7 +7,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from red_eye.assets import ASSET_TYPES, discover_assets, get_asset, list_assets, resolve_place_bbox
-from red_eye import core, intelligence, research, planet
+from red_eye import core, intelligence, research, planet, gleif
 
 from red_eye.core import (
     credentials_status, get_active_session, get_latest_session, init_db,
@@ -1032,6 +1032,97 @@ with tabs[8]:
                 st.info("No Planet catalog scenes matched this location, item type and date range.")
             if planet_results.get("next_page"):
                 st.caption("Additional catalog pages are available from Planet; this interface currently shows the first bounded page.")
+    st.markdown("---")
+    st.markdown("##### Corporate identity & reported group structure · GLEIF")
+    st.caption("Search the Global LEI Index for registered legal entities, then import the record and retrieve reported direct/ultimate accounting-consolidation parents and direct children. These records are not a complete ownership or beneficial-owner database.")
+    with st.form("gleif_company_search_form"):
+        gleif_query=st.text_input("Company legal name",placeholder="e.g. Saudi Arabian Oil Company")
+        gleif_search_go=st.form_submit_button("SEARCH GLOBAL LEI INDEX")
+    if gleif_search_go:
+        try:
+            with st.spinner("Searching GLEIF legal entity records…"):
+                st.session_state["red_eye_gleif_search"]=gleif.search_companies(gleif_query,limit=15)
+        except Exception as exc:
+            st.error(str(exc))
+    gleif_results=st.session_state.get("red_eye_gleif_search")
+    if gleif_results:
+        st.caption(f"{gleif_results['count']} candidate records · {gleif_results.get('total') or 'Total not supplied'} matching records · Golden Copy {gleif_results.get('publish_date') or 'date not supplied'}")
+        if gleif_results["records"]:
+            st.dataframe(pd.DataFrame([{"Legal name":r["name"],"LEI":r["lei"],"Country":r["country"],
+                "Entity status":r["entity_status"],"LEI status":r["registration_status"],"Last update":r["last_update_date"]}
+                for r in gleif_results["records"]]),hide_index=True,use_container_width=True)
+            gleif_idx=st.selectbox("Select legal entity",range(len(gleif_results["records"])),
+                format_func=lambda i:f"{gleif_results['records'][i]['name']} · {gleif_results['records'][i]['country']} · {gleif_results['records'][i]['lei']}",
+                key="gleif_candidate")
+            company=gleif_results["records"][gleif_idx]
+            st.json({"LEI":company["lei"],"legal_name":company["name"],"country":company["country"],
+                "legal_address":company["legal_address"],"headquarters_address":company["headquarters_address"],
+                "entity_status":company["entity_status"],"registration_status":company["registration_status"],
+                "last_update_date":company["last_update_date"]},expanded=False)
+            company_entity_id="company:lei:"+company["lei"]
+            if st.button("IMPORT COMPANY INTO RED EYE",key="gleif_import_company"):
+                intelligence.upsert_entity(company_entity_id,"company",company["name"],country=company["country"],
+                    status=company["registration_status"] or company["entity_status"] or "unverified",
+                    attributes={"lei":company["lei"],"legal_address":company["legal_address"],
+                        "headquarters_address":company["headquarters_address"],"entity_status":company["entity_status"],
+                        "registration_status":company["registration_status"],"last_update_date":company["last_update_date"],
+                        "legal_form":company["legal_form"]},
+                    source="GLEIF Global LEI Index",source_url=company["source_url"],source_updated_at=company["last_update_date"])
+                intelligence.add_evidence(evidence_id="gleif-entity:"+company["lei"],entity_id=company_entity_id,
+                    evidence_type="legal_entity_registry_record",title=company["name"],
+                    detail=f"LEI {company['lei']} · entity status {company['entity_status']} · registration status {company['registration_status']}.",
+                    source="GLEIF Global LEI Index",source_url=company["source_url"],observed_at=company["last_update_date"],
+                    metadata={"country":company["country"],"legal_address":company["legal_address"],
+                              "headquarters_address":company["headquarters_address"]})
+                st.success("Company entity and registry evidence imported.")
+            if st.button("FETCH REPORTED CORPORATE STRUCTURE",key="gleif_fetch_ownership"):
+                try:
+                    intelligence.upsert_entity(company_entity_id,"company",company["name"],country=company["country"],
+                        status=company["registration_status"] or company["entity_status"] or "unverified",
+                        attributes={"lei":company["lei"],"legal_address":company["legal_address"],
+                            "headquarters_address":company["headquarters_address"],"entity_status":company["entity_status"],
+                            "registration_status":company["registration_status"],"last_update_date":company["last_update_date"]},
+                        source="GLEIF Global LEI Index",source_url=company["source_url"],source_updated_at=company["last_update_date"])
+                    with st.spinner("Retrieving GLEIF reported parent and child records…"):
+                        structure=gleif.ownership_links(company["lei"])
+                    for linked in structure["links"]:
+                        if not linked.get("lei"): continue
+                        linked_id="company:lei:"+linked["lei"]
+                        intelligence.upsert_entity(linked_id,"company",linked["name"],country=linked["country"],
+                            status=linked["registration_status"] or linked["entity_status"] or "unverified",
+                            attributes={"lei":linked["lei"],"legal_address":linked["legal_address"],
+                                "entity_status":linked["entity_status"],"registration_status":linked["registration_status"]},
+                            source="GLEIF Global LEI Index",source_url=linked["source_url"],
+                            source_updated_at=linked["last_update_date"])
+                        intelligence.add_evidence(evidence_id="gleif-entity:"+linked["lei"],entity_id=linked_id,
+                            evidence_type="legal_entity_registry_record",title=linked["name"],
+                            detail=f"LEI {linked['lei']} · registry status {linked['registration_status']}.",
+                            source="GLEIF Global LEI Index",source_url=linked["source_url"],
+                            observed_at=linked["last_update_date"])
+                        if linked["relationship_type"]=="direct-children":
+                            from_id,to_id,rel_type=company_entity_id,linked_id,"reported_direct_accounting_parent_of"
+                        elif linked["relationship_type"]=="ultimate-parent":
+                            from_id,to_id,rel_type=linked_id,company_entity_id,"reported_ultimate_accounting_parent_of"
+                        else:
+                            from_id,to_id,rel_type=linked_id,company_entity_id,"reported_direct_accounting_parent_of"
+                        intelligence.create_relationship(from_id,to_id,rel_type,relationship_status="observed",
+                            confidence=1.0,description="GLEIF Level 2 reports an accounting-consolidation relationship. This does not establish equity percentage, beneficial ownership or control.",
+                            source="GLEIF Global LEI Index",source_url=linked.get("relationship_url"))
+                    st.session_state["red_eye_gleif_structure"]=structure
+                    st.success(f"Imported {len(structure['links'])} reported parent/child links.")
+                except Exception as exc:
+                    st.error(str(exc))
+            structure=st.session_state.get("red_eye_gleif_structure")
+            if structure and structure.get("lei")==company["lei"]:
+                if structure["links"]:
+                    st.dataframe(pd.DataFrame([{"Relationship":r["relationship_type"],"Entity":r["name"],
+                        "LEI":r["lei"],"Country":r["country"],"LEI status":r["registration_status"],
+                        "Source":r["relationship_url"]} for r in structure["links"]]),hide_index=True,use_container_width=True)
+                if structure["unavailable"]:
+                    st.caption("Unavailable or unreported relationships: "+ "; ".join(f"{x['relationship']}: {x['reason']}" for x in structure["unavailable"]))
+                st.caption("GLEIF Level 2 relationships describe reported accounting consolidation. A missing parent response does not prove that no ownership relationship exists.")
+        else:
+            st.info("No GLEIF records matched this company name. A missing LEI record does not mean the company does not exist.")
     st.markdown("---")
     st.markdown("##### OPIE Earth data connection")
     st.caption("OPIE's published quick-start documents an authentication ping. RED EYE can verify that connection, but the API reference's data operations are not sufficiently exposed in the public documentation parser to safely implement more routes.")
