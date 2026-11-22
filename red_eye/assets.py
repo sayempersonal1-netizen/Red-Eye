@@ -36,6 +36,29 @@ def validate_bbox(bbox: tuple[float, float, float, float]) -> tuple[float, float
     return south, west, north, east
 
 
+def resolve_place_bbox(place: str, *, http: Any = requests) -> tuple[str, tuple[float, float, float, float]]:
+    query = str(place or "").strip()
+    if len(query) < 2 or len(query) > 160:
+        raise ValueError("Enter a place name between 2 and 160 characters.")
+    response = http.get(
+        "https://nominatim.openstreetmap.org/search",
+        params={"q": query, "format": "jsonv2", "limit": 1},
+        headers={"User-Agent": USER_AGENT},
+        timeout=(8, 20),
+    )
+    response.raise_for_status()
+    results = response.json()
+    if not results:
+        raise ValueError("No matching place was found. Try a nearby city, port or industrial area.")
+    item = results[0]
+    try:
+        south, north, west, east = (float(value) for value in item["boundingbox"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("The place service returned no usable geographic boundary.")
+    bbox = validate_bbox((south, west, north, east))
+    return str(item.get("display_name") or query), bbox
+
+
 def build_overpass_query(bbox: tuple[float, float, float, float]) -> str:
     south, west, north, east = validate_bbox(bbox)
     bounds = f"({south},{west},{north},{east})"
