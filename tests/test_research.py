@@ -71,3 +71,17 @@ def test_operational_weather_normalizes_selected_location():
     assert result["location"] == "Abu Dhabi"
     assert result["temperature_c"] == 31
     assert result["source"] == "OpenWeather Current Weather API"
+
+
+
+def test_opie_auth_check_uses_documented_ping_endpoint_and_header():
+    calls=[]
+    class OpieHTTP:
+        @staticmethod
+        def get(url,headers,timeout):
+            calls.append((url,headers,timeout))
+            return Response({"status":"ok"})
+    result=research.opie_auth_check("test-opie-key",http=OpieHTTP)
+    assert result["authenticated"] is True
+    assert calls[0][0]=="https://api.opie.earth/opie/pingauth"
+    assert calls[0][1]["opie-key"]=="test-opie-key"
