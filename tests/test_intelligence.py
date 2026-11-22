@@ -68,11 +68,20 @@ def test_sync_indexes_only_locally_stored_asset_and_vessel_records(tmp_path, mon
           observed_at,retrieved_at) VALUES(?,?,?,?,?,?,?,?)""",
           ("session",1,"123456789","Tanker X",3.0,4.0,core.iso(),core.iso()))
         conn.commit()
+    intelligence.upsert_entity("vessel:mmsi:123456789","vessel","Tanker X")
+    intelligence.watch_entity("vessel:mmsi:123456789","high","Monitor vessel")
     result = intelligence.sync_existing_records()
     assert result["assets_indexed"] == 1
     assert result["vessel_records_indexed"] == 1
+    assert result["evidence_records_indexed"] >= 2
     assert intelligence.get_entity("osm:node:5")["name"] == "Mapped Tank"
     assert intelligence.get_entity("vessel:mmsi:123456789")["attributes"]["mmsi"] == "123456789"
+    assert len(intelligence.list_evidence("osm:node:5")) == 1
+    assert len(intelligence.list_evidence("vessel:mmsi:123456789")) == 1
+    assert len(intelligence.list_alerts("open")) == 1
+    # Re-indexing the same source IDs must not create duplicate evidence or alerts.
+    intelligence.sync_existing_records()
+    assert len(intelligence.list_alerts("open")) == 1
 
 
 
