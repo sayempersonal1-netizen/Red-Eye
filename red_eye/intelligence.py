@@ -508,3 +508,35 @@ def investigation_report(investigation_id: str) -> str:
         lines.append(f"- {item['title']} -- {item['source']}; observed: {item['observed_at'] or 'Unknown'}; retrieved: {item['retrieved_at']}; confidence: {item['confidence']}; URL: {item['source_url'] or 'Not supplied'}. {item['detail'] or ''}")
     lines += ["","## Limitations","This report contains recorded source observations and analyst-entered relationships only. It is not an automated verification of claims. Missing data is not evidence of absence; inferred and disputed relationships retain their stated status."]
     return "\\n".join(lines)
+
+
+
+def entity_brief(entity_id: str) -> dict[str, Any]:
+    """Produce a deterministic evidence-coverage brief; it does not infer unobserved facts."""
+    entity=get_entity(entity_id)
+    if not entity: raise ValueError("Entity does not exist.")
+    rels=list_relationships(entity_id,limit=500)
+    evidence=list_evidence(entity_id,limit=500)
+    sources=sorted({item["source"] for item in evidence if item.get("source")})
+    observed=sum(1 for rel in rels if rel["relationship_status"]=="observed")
+    confirmed=sum(1 for rel in rels if rel["relationship_status"]=="analyst_confirmed")
+    inferred=sum(1 for rel in rels if rel["relationship_status"]=="inferred")
+    disputed=sum(1 for rel in rels if rel["relationship_status"]=="disputed")
+    gaps=[]
+    if entity.get("latitude") is None or entity.get("longitude") is None: gaps.append("No source-backed coordinates are recorded.")
+    if not evidence: gaps.append("No entity-specific evidence has been attached.")
+    if not rels: gaps.append("No relationships have been recorded; ownership, operator and supply-chain links remain unknown.")
+    if not entity.get("country"): gaps.append("Country is not normalized in the current source record.")
+    if entity["entity_type"]=="vessel" and not (entity.get("attributes") or {}).get("imo"):
+        gaps.append("IMO identifier is not present in the received AIS static data.")
+    if entity["entity_type"]=="vessel" and not (entity.get("attributes") or {}).get("destination_reported"):
+        gaps.append("No destination is reported in the latest indexed AIS fields.")
+    coverage="low" if len(evidence)<2 or len(sources)<2 else ("moderate" if len(evidence)<8 or len(sources)<3 else "broader")
+    return {
+        "entity":entity,"evidence_count":len(evidence),"source_count":len(sources),"sources":sources,
+        "relationship_count":len(rels),"observed_relationships":observed,
+        "analyst_confirmed_relationships":confirmed,"inferred_relationships":inferred,
+        "disputed_relationships":disputed,"evidence_coverage":coverage,"gaps":gaps,
+        "generated_at":_now(),
+        "disclaimer":"This is a deterministic inventory of recorded evidence and missing fields, not an AI prediction, independent verification or proof that unrecorded facts do not exist."
+    }
