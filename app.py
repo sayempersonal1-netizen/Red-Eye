@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+from datetime import date, timedelta
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 from red_eye.assets import ASSET_TYPES, discover_assets, get_asset, list_assets, resolve_place_bbox
-from red_eye import core, intelligence, research
+from red_eye import core, intelligence, research, planet
 
 from red_eye.core import (
     credentials_status, get_active_session, get_latest_session, init_db,
@@ -889,6 +890,78 @@ with tabs[8]:
             st.info("No observations returned for this country and indicator set.")
 
 
+    st.markdown("---")
+    st.markdown("##### Satellite imagery catalogue · Planet")
+    st.caption("Search Planet scenes intersecting a selected entity's coordinates. This uses the documented Data API catalog search and thumbnail preview only; it does not activate assets, place orders or download full-resolution imagery.")
+    planet_key=core.secret("PLANET_API_KEY",APP_SECRETS) or core.secret("PL_API_KEY",APP_SECRETS)
+    planet_entities=[e for e in intelligence.list_entities(limit=2000)
+        if e.get("latitude") is not None and e.get("longitude") is not None]
+    if not planet_key:
+        st.warning("Planet API key not detected. Add PLANET_API_KEY to Streamlit secrets to enable catalog search.")
+    elif not planet_entities:
+        st.info("Index or discover a geolocated asset first, then search imagery over its coordinates.")
+    else:
+        planet_labels={e["entity_id"]:f"{e['name']} · {e['entity_type']}" for e in planet_entities}
+        with st.form("planet_catalog_search_form"):
+            planet_entity_id=st.selectbox("Area of interest entity",list(planet_labels),format_func=lambda x:planet_labels[x])
+            planet_type=st.selectbox("Planet item type",["PSScene","SkySatScene","SkySatCollect","TanagerMethane","TanagerScene","PelicanScene"])
+            default_range=(date.today()-timedelta(days=30),date.today())
+            planet_dates=st.date_input("Acquisition date range",value=default_range,max_value=date.today())
+            max_cloud=st.slider("Maximum cloud cover",0,100,60,5)
+            planet_search_go=st.form_submit_button("SEARCH PLANET CATALOG",type="primary")
+        if planet_search_go:
+            try:
+                selected_aoi=next(e for e in planet_entities if e["entity_id"]==planet_entity_id)
+                if not isinstance(planet_dates,(tuple,list)) or len(planet_dates)!=2:
+                    raise ValueError("Choose both a start and end date.")
+                with st.spinner("Searching Planet's imagery catalog…"):
+                    st.session_state["red_eye_planet_results"]=planet.planet_catalog_search(
+                        selected_aoi["latitude"],selected_aoi["longitude"],planet_key,
+                        start_date=planet_dates[0].isoformat(),end_date=planet_dates[1].isoformat(),
+                        item_type=planet_type,cloud_cover_max=max_cloud/100,limit=50)
+                st.session_state["red_eye_planet_entity"]=planet_entity_id
+            except Exception as exc:
+                st.error(str(exc))
+        planet_results=st.session_state.get("red_eye_planet_results")
+        if planet_results:
+            st.caption(f"{planet_results['count']} catalog scenes · {planet_results['query']['item_type']} · {planet_results['query']['start_date']} to {planet_results['query']['end_date']} · Planet Data API")
+            if planet_results["features"]:
+                st.dataframe(pd.DataFrame([{"Scene ID":s["id"],"Item type":s["item_type"],"Acquired":s["acquired"],
+                    "Cloud cover":s["cloud_cover"],"Quality":s["quality_category"],"GSD m":s["gsd"],
+                    "Satellite":s["satellite_id"],"Permissions":", ".join(s["permissions"] if isinstance(s["permissions"],list) else [])}
+                    for s in planet_results["features"]]),hide_index=True,use_container_width=True)
+                scene_idx=st.selectbox("Inspect Planet scene",range(len(planet_results["features"])),
+                    format_func=lambda i:f"{planet_results['features'][i]['id']} · {planet_results['features'][i]['acquired']}",
+                    key="planet_scene_select")
+                scene=planet_results["features"][scene_idx]
+                if scene.get("item_url"):
+                    st.link_button("OPEN PLANET ITEM METADATA",scene["item_url"])
+                st.markdown("**Scene metadata & access**")
+                st.json({"item_id":scene["id"],"item_type":scene["item_type"],"acquired":scene["acquired"],
+                    "published":scene["published"],"cloud_cover":scene["cloud_cover"],"quality_category":scene["quality_category"],
+                    "gsd":scene["gsd"],"satellite_id":scene["satellite_id"],"permissions":scene["permissions"],
+                    "published_assets":list(scene["assets"].keys()) if isinstance(scene["assets"],dict) else scene["assets"]},expanded=False)
+                if scene.get("thumbnail_url") and st.button("FETCH SCENE THUMBNAIL PREVIEW",key="planet_preview"):
+                    try:
+                        st.session_state["red_eye_planet_preview"]=planet.planet_fetch_preview(scene["thumbnail_url"],planet_key)
+                    except Exception as exc:
+                        st.error(str(exc))
+                if st.session_state.get("red_eye_planet_preview"):
+                    st.image(st.session_state["red_eye_planet_preview"],caption=f"Planet preview · {scene['id']}",use_container_width=True)
+                if st.button("SAVE SCENE AS ENTITY EVIDENCE",key="planet_save_evidence"):
+                    target_id=st.session_state.get("red_eye_planet_entity")
+                    intelligence.add_evidence(entity_id=target_id,evidence_type="satellite_scene_catalog_record",
+                        title=f"Planet scene {scene['id']}",
+                        detail=f"Item type: {scene['item_type']}; acquired: {scene['acquired']}; cloud cover: {scene['cloud_cover']}; GSD: {scene['gsd']}; published asset availability and permissions are recorded in the catalog result.",
+                        source="Planet Data API",source_url=scene.get("item_url"),observed_at=scene.get("acquired"),
+                        metadata={"item_id":scene["id"],"item_type":scene["item_type"],"cloud_cover":scene["cloud_cover"],
+                                  "quality_category":scene["quality_category"],"permissions":scene["permissions"],
+                                  "assets":scene["assets"]})
+                    st.success("Scene catalog record saved as evidence. This does not mean the image was downloaded or the asset activated.")
+            else:
+                st.info("No Planet catalog scenes matched this location, item type and date range.")
+            if planet_results.get("next_page"):
+                st.caption("Additional catalog pages are available from Planet; this interface currently shows the first bounded page.")
 with tabs[9]:
     st.markdown("#### Alerts & watchlist")
     st.caption("Evidence added to watched entities creates an informational alert. These are workflow notifications, not claims that an incident has been verified.")
