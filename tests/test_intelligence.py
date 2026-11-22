@@ -107,10 +107,12 @@ def test_investigation_report_preserves_relationships_and_limitations(tmp_path, 
     intelligence.attach_entity(case["investigation_id"],"port:1")
     intelligence.create_relationship("ship:1","port:1","destination_reported",
         relationship_status="observed",source="AISstream",description="Destination field in AIS static data")
+    intelligence.save_assessment(content="OBSERVED: AIS destination field exists.",model="test-model",investigation_id=case["investigation_id"])
     report=intelligence.investigation_report(case["investigation_id"])
     assert "Supply-chain review" in report
     assert "destination_reported" in report
     assert "not an automated verification" in report
+    assert "OBSERVED: AIS destination field exists." in report
 
 
 
