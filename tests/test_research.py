@@ -53,3 +53,21 @@ def test_world_bank_rejects_invalid_country_code():
     import pytest
     with pytest.raises(ValueError):
         research.world_bank_country_indicators("Saudi Arabia",http=object())
+
+
+
+def test_operational_weather_normalizes_selected_location():
+    class WeatherHTTP:
+        @staticmethod
+        def get(url,params,timeout):
+            assert params["lat"] == 24.0
+            assert params["lon"] == 54.0
+            assert params["units"] == "metric"
+            return Response({"name":"Abu Dhabi","sys":{"country":"AE"},
+                "main":{"temp":31,"feels_like":35,"humidity":60,"pressure":1008},
+                "wind":{"speed":4.2,"gust":6.0},"weather":[{"description":"clear sky"}],
+                "visibility":10000,"dt":1790000000})
+    result=research.operational_weather(24,54,"test-key",http=WeatherHTTP)
+    assert result["location"] == "Abu Dhabi"
+    assert result["temperature_c"] == 31
+    assert result["source"] == "OpenWeather Current Weather API"
