@@ -64,8 +64,14 @@ def build_overpass_query(bbox: tuple[float, float, float, float]) -> str:
     bounds = f"({south},{west},{north},{east})"
     return (
         "[out:json][timeout:60];\n("
-        f'nwr["man_made"~"^(storage_tank|petroleum_well|oil_well|pipeline|oil_terminal)$"]{bounds};'
-        f'nwr["industrial"~"^(oil_refinery|refinery|oil_terminal|oil_depot)$"]{bounds};'
+        f'nwr["man_made"~"^(petroleum_well|oil_well)$"]{bounds};'
+        f'nwr["man_made"="storage_tank"]["content"~"oil|petroleum|crude"]{bounds};'
+        f'nwr["man_made"="storage_tank"]["substance"~"oil|petroleum|crude"]{bounds};'
+        f'nwr["man_made"="storage_tank"]["product"~"oil|petroleum|crude"]{bounds};'
+        f'nwr["man_made"="pipeline"]["substance"~"oil|petroleum|crude"]{bounds};'
+        f'nwr["man_made"="pipeline"]["product"~"oil|petroleum|crude"]{bounds};'
+        f'nwr["man_made"="pipeline"]["content"~"oil|petroleum|crude"]{bounds};'
+        f'nwr["industrial"~"^(oil_refinery|oil_terminal|oil_depot)$"]{bounds};'
         f'nwr["oil"~"^(well|storage_tank|terminal)$"]{bounds};'
         ");\nout center meta;"
     )
@@ -75,15 +81,19 @@ def classify_asset(tags: dict[str, Any]) -> str | None:
     man_made = str(tags.get("man_made", "")).lower()
     industrial = str(tags.get("industrial", "")).lower()
     oil = str(tags.get("oil", "")).lower()
-    if industrial in {"oil_refinery", "refinery"} or man_made == "refinery":
+    oil_context = any(
+        re.search(r"oil|petroleum|crude", str(tags.get(key, "")).lower())
+        for key in ("substance", "product", "content", "material")
+    )
+    if industrial == "oil_refinery" or (industrial == "refinery" and oil_context) or (man_made == "refinery" and oil_context):
         return "Refinery"
-    if man_made == "storage_tank" or oil == "storage_tank":
+    if (man_made == "storage_tank" and oil_context) or oil == "storage_tank":
         return "Storage tank"
     if industrial in {"oil_terminal", "oil_depot"} or man_made == "oil_terminal" or oil == "terminal":
         return "Oil terminal / depot"
     if man_made in {"petroleum_well", "oil_well"} or oil == "well":
         return "Oil well"
-    if man_made == "pipeline":
+    if man_made == "pipeline" and oil_context:
         return "Pipeline segment"
     return None
 
