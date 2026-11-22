@@ -41,6 +41,8 @@ def test_planet_search_rejects_invalid_dates_and_hosts():
         planet.planet_catalog_search(0,0,"key",start_date="2026-12-01",end_date="2026-01-01",http=object())
     with pytest.raises(ValueError):
         planet.planet_fetch_preview("https://example.com/image.png","key",http=object())
+    with pytest.raises(ValueError):
+        planet.planet_fetch_preview("https://evilplanet.com/image.png","key",http=object())
 
 
 def test_planet_preview_fetches_only_image_content():
