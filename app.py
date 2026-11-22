@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -244,7 +245,7 @@ def live_controls():
 
 live_controls()
 
-tabs = st.tabs(["01 Overview", "02 Markets", "03 Maritime", "04 Assets", "05 Evidence", "06 Archive", "07 Network", "08 Investigations", "09 Research"])
+tabs = st.tabs(["01 Overview", "02 Markets", "03 Maritime", "04 Assets", "05 Evidence", "06 Archive", "07 Network", "08 Cases", "09 Research", "10 Alerts", "11 Reports"])
 
 with tabs[0]:
     session = get_active_session()
@@ -678,6 +679,37 @@ with tabs[6]:
                 st.caption(f"Entity ID: {selected_entity['entity_id']} · Source: {selected_entity['source']} · Last indexed: {selected_entity['last_seen_at']}")
                 if selected_entity.get("source_url"):
                     st.link_button("OPEN SOURCE RECORD", selected_entity["source_url"])
+                watched_ids={item["entity_id"] for item in intelligence.list_watchlist()}
+                if selected_entity_id in watched_ids:
+                    if st.button("REMOVE FROM WATCHLIST",key="unwatch_selected_entity"):
+                        intelligence.unwatch_entity(selected_entity_id)
+                        st.rerun()
+                else:
+                    with st.form("watch_selected_entity_form"):
+                        watch_priority=st.selectbox("Watch priority",["normal","high","critical","low"])
+                        watch_note=st.text_input("Watch reason")
+                        watch_submit=st.form_submit_button("ADD TO WATCHLIST")
+                    if watch_submit:
+                        intelligence.watch_entity(selected_entity_id,watch_priority,watch_note)
+                        st.success("Entity added to the watchlist.")
+                        st.rerun()
+                if selected_entity.get("latitude") is not None and selected_entity.get("longitude") is not None and configured.get("OpenWeather"):
+                    if st.button("FETCH OPERATIONAL WEATHER AT THIS ENTITY",key="fetch_entity_weather"):
+                        try:
+                            weather=research.operational_weather(selected_entity["latitude"],selected_entity["longitude"],
+                                core.secret("OPENWEATHER_API_KEY",APP_SECRETS))
+                            st.session_state["red_eye_weather_"+selected_entity_id]=weather
+                        except Exception as exc:
+                            st.error(str(exc))
+                    weather=st.session_state.get("red_eye_weather_"+selected_entity_id)
+                    if weather:
+                        st.markdown("**Local weather context · OpenWeather**")
+                        wc=st.columns(4)
+                        wc[0].metric("Temperature",f"{weather['temperature_c']} °C" if weather.get("temperature_c") is not None else "—")
+                        wc[1].metric("Wind",f"{weather['wind_speed_mps']} m/s" if weather.get("wind_speed_mps") is not None else "—")
+                        wc[2].metric("Humidity",f"{weather['humidity_pct']}%" if weather.get("humidity_pct") is not None else "—")
+                        wc[3].metric("Conditions",weather.get("conditions") or "—")
+                        st.caption(f"{weather['location']} · {weather.get('country') or ''} · OpenWeather current conditions · observation epoch {weather.get('observed_at')}")
                 st.markdown("**Attributes / source fields**")
                 st.json(selected_entity.get("attributes") or {}, expanded=False)
                 rels = intelligence.list_relationships(selected_entity_id, limit=250)
@@ -840,6 +872,62 @@ with tabs[8]:
             st.dataframe(pd.DataFrame([{"Indicator":r["indicator_name"],"Value":r["value"],"Unit":r["unit"],"Year":r["year"],"Source":r["source"],"URL":r["source_url"]} for r in wb_data["results"]]),hide_index=True,use_container_width=True)
         else:
             st.info("No observations returned for this country and indicator set.")
+
+
+with tabs[9]:
+    st.markdown("#### Alerts & watchlist")
+    st.caption("Evidence added to watched entities creates an informational alert. These are workflow notifications, not claims that an incident has been verified.")
+    watchlist=intelligence.list_watchlist()
+    if watchlist:
+        st.dataframe(pd.DataFrame([{"Entity":w["name"],"Type":w["entity_type"],"Priority":w["priority"],"Status":w["entity_status"],"Reason":w["note"],"Added":w["added_at"]} for w in watchlist]),hide_index=True,use_container_width=True)
+    else:
+        st.info("Your watchlist is empty. Add entities from the Network workspace.")
+    alert_filter=st.selectbox("Alert status",["open","acknowledged","resolved","All"],key="alert_filter")
+    alerts=intelligence.list_alerts(alert_filter,limit=500)
+    if alerts:
+        st.dataframe(pd.DataFrame([{"Alert":a["title"],"Severity":a["severity"],"Status":a["status"],"Entity":a["entity_id"],"Source":a["source"],"Created":a["created_at"],"Evidence":a["source_url"]} for a in alerts]),hide_index=True,use_container_width=True)
+        alert_labels={a["alert_id"]:f"{a['severity'].upper()} · {a['title']}" for a in alerts}
+        chosen_alert=st.selectbox("Update alert",list(alert_labels),format_func=lambda x:alert_labels[x])
+        chosen_status=st.selectbox("Set status",["acknowledged","resolved","open"],key="alert_new_status")
+        if st.button("UPDATE ALERT STATUS"):
+            intelligence.update_alert_status(chosen_alert,chosen_status)
+            st.success("Alert status updated.")
+            st.rerun()
+        chosen=next(a for a in alerts if a["alert_id"]==chosen_alert)
+        st.markdown("**Alert detail**")
+        st.write(chosen.get("detail") or "No detail.")
+        if chosen.get("source_url"):
+            st.link_button("OPEN ALERT SOURCE",chosen["source_url"])
+    else:
+        st.caption("No alerts match this status filter.")
+
+with tabs[10]:
+    st.markdown("#### Investigation reports")
+    st.caption("Generate an export from recorded case data, preserving source references and clearly stating limitations. This is a structured evidence report, not an AI-generated conclusion.")
+    cases=intelligence.list_investigations()
+    if cases:
+        case_options={c["investigation_id"]:c["title"] for c in cases}
+        report_case=st.selectbox("Select investigation",list(case_options),format_func=lambda x:case_options[x],key="report_case")
+        report_text=intelligence.investigation_report(report_case)
+        st.download_button("EXPORT INVESTIGATION REPORT · MARKDOWN",report_text.encode("utf-8"),
+            file_name="red-eye-investigation-report.md",mime="text/markdown",use_container_width=True)
+        st.text_area("Report preview",report_text,height=420)
+    else:
+        st.info("Create an investigation and attach entities before exporting a report.")
+    st.markdown("#### Data exports")
+    export_entities=intelligence.list_entities(limit=5000)
+    export_relationships=intelligence.list_relationships(limit=5000)
+    if export_entities:
+        entity_export=pd.DataFrame([{"entity_id":e["entity_id"],"entity_type":e["entity_type"],"name":e["name"],
+            "status":e["status"],"country":e["country"],"latitude":e["latitude"],"longitude":e["longitude"],
+            "source":e["source"],"source_url":e["source_url"],"last_seen_at":e["last_seen_at"],
+            "attributes":json.dumps(e["attributes"],ensure_ascii=False)} for e in export_entities])
+        st.download_button("EXPORT ENTITY CATALOGUE · CSV",entity_export.to_csv(index=False).encode("utf-8"),
+            file_name="red-eye-entities.csv",mime="text/csv")
+    if export_relationships:
+        rel_export=pd.DataFrame(export_relationships)
+        st.download_button("EXPORT RELATIONSHIP GRAPH · CSV",rel_export.to_csv(index=False).encode("utf-8"),
+            file_name="red-eye-relationships.csv",mime="text/csv")
 
 st.markdown("---")
 st.markdown('<div class="small-note">RED EYE is an evidence-led intelligence workspace. Source timestamps and collection status are shown separately. A missing observation is not treated as zero, and a satellite thermal detection is not automatically classified as an oil-sector event.</div>', unsafe_allow_html=True)
