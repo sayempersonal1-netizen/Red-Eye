@@ -312,7 +312,7 @@ def get_investigation(investigation_id: str) -> dict[str, Any] | None:
 def list_investigations(limit: int = 100) -> list[dict[str, Any]]:
     init_intelligence_store()
     with core.connection() as conn:
-        rows=conn.execute("SELECT * FROM intel_investigations ORDER BY updated_at DESC LIMIT ?",(max(1,min(int(limit),500))).fetchall()
+        rows=conn.execute("SELECT * FROM intel_investigations ORDER BY updated_at DESC LIMIT ?",(max(1,min(int(limit),500)),)).fetchall()
     return [dict(row) for row in rows]
 
 
