@@ -40,7 +40,11 @@ The app reports provider errors and missing credentials. It never substitutes sy
 
 Provider documentation: [EIA API v2](https://www.eia.gov/opendata/documentation.php), [FRED API](https://fred.stlouisfed.org/docs/api/fred/), [Alpha Vantage commodity documentation](https://www.alphavantage.co/documentation/), [NASA FIRMS API](https://firms.modaps.eosdis.nasa.gov/api/), [AISstream documentation](https://www.aisstream.io/documentation/).
 
-Recognized but not yet active in this release: OpenWeather. AISstream is sampled server-side over its documented WebSocket endpoint; the key is never sent to the browser. The sample is not a continuous global feed and AISstream provides no delivery SLA or durable replay.
+**OpenWeather** — current weather for a selected geolocated entity, fetched only when the analyst presses the weather action. Weather is contextual information, not proof of a facility disruption. AISstream is sampled server-side over its documented WebSocket endpoint; the key is never sent to the browser. The sample is not a continuous global feed and AISstream provides no delivery SLA or durable replay.
+
+Additional public research sources:
+- **GDELT DOC 2.0** — user-triggered search of recent global news coverage. Requests are paced to avoid repeatedly hitting the public service; article matches are leads, not verified events. The provider's DOC API supports article-list, timeline and other modes and has a rolling recent-coverage window. Documentation: [GDELT DOC 2.0](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/).
+- **World Bank Indicators API v2** — user-triggered country context for GDP, inflation, oil rents, energy use and CO₂ indicators. No API key is required. Observations retain their reported year and source URL; they are not real-time indicators. Documentation: [World Bank Indicators API](https://datahelpdesk.worldbank.org/knowledgebase/articles/889392).
 
 ## Oil asset discovery
 
@@ -70,11 +74,19 @@ The session clock and collection state are stored in SQLite, not browser session
 
 A process-local background worker can keep collecting while the browser is closed **as long as the Streamlit server process stays alive**. Streamlit hosting platforms may sleep, restart or replace app instances; local SQLite storage on ephemeral hosting is not durable. Therefore this build is suitable for a working first deployment and testing, but it is not yet a guaranteed always-on production collector. A separate persistent worker plus managed PostgreSQL/object storage is required for reliable operation through platform sleeps and restarts.
 
-## Current scope and explicit gaps
+## Intelligence workbench
 
-Implemented: oil workspace shell, live session control, server-side 5-minute scheduler, EIA/FRED/Alpha Vantage benchmark ingestion, EIA weekly U.S. stocks, production, imports, exports and refinery indicators, EIA STEO monthly world liquids balance, NASA FIRMS thermal observation ingestion, bounded AISstream vessel sampling, vessel position history and vessel profiles, source health, session-scoped metrics, historical observation table and CSV export, interactive orthographic globe, responsive dark UI.
+The workbench now includes:
+- **Entity index** — index locally stored OSM assets, AIS vessel observations and market/economic observations into durable entity/evidence records. Indexing makes no external requests.
+- **Entity profiles** — inspect stable IDs, source attribution, raw attributes, coordinates, status and attached evidence.
+- **Relationship graph** — record directional links with relationship type, status (observed, analyst-confirmed, inferred or disputed), confidence, description and source attribution. The system does not auto-invent operator, owner, cargo or route relationships.
+- **Investigations** — create case workspaces, define objectives and attach entities with analyst notes.
+- **Watchlists and alerts** — prioritize entities and generate informational alerts when new evidence is attached to a watched entity; acknowledge or resolve alerts.
+- **Open-source research** — explicitly search GDELT news and retrieve World Bank country indicators. Results are attributed and remain leads/context rather than automatic facts.
+- **Operational weather** — explicitly fetch current OpenWeather conditions at a selected geolocated entity when the key is configured.
+- **Reports and exports** — export investigation reports as Markdown, plus entity and relationship catalogues as CSV.
 
-Not yet implemented: continuous vessel tracking and tanker cargo verification, global facility discovery, tank fill estimation, refinery/pipeline asset graph, trade flows, company ownership/financial profiles, cross-source entity resolution, AI-generated intelligence assessments, alerts/watchlists and report generation. Those capabilities must be built on verified source coverage; they are not represented by fake map markers or placeholder values.
+The report builder is deterministic and source-led; it is not an LLM-generated intelligence assessment. Cross-source entity resolution, tanker cargo verification, global continuous vessel tracking, pipeline geometry, satellite-based tank fill estimates, refinery operating-state inference, trade-flow reconciliation, company ownership/financial profiles, and production-grade always-on collection remain future work. These require additional trusted sources, paid datasets or dedicated persistent infrastructure. No missing value is replaced with a fabricated one.
 
 ## Tests
 
