@@ -82,8 +82,8 @@ Not yet implemented: continuous vessel tracking and tanker cargo verification, g
 pytest -q
 ```
 
-## Design references
+## Interface direction
 
-The interface follows the attached UI Research Improver and Unslop guidance: product-specific information hierarchy, neutral graphite/ink surfaces, restrained red accent, meaningful source metadata, no decorative fake metrics, mobile-aware layout and reduced-motion support.
+The Oil workspace uses an original, Palantir-inspired analyst-workbench direction: compact operational navigation, graphite/ink panels, restrained red accents, dense evidence tables, source-state metadata and entity-focused inspection. This is a visual and workflow reference, not a copy of Palantir's proprietary interface. The existing data boundaries remain unchanged: unknown values stay unknown, no source is called merely by opening the app, and live values remain session-scoped. Layout is responsive and respects reduced-motion preferences.
 
-Unslop-derived design guidance is adapted from Damir Sokolovsky's *Unslop*, CC BY 4.0. See https://heydamir.design/unslop.
+The longer-term product direction is an evidence-backed entity intelligence system: assets, vessels, companies, facilities, locations and events should become connected only when a source supports the relationship. Every relationship must retain provenance and confidence; inferred links must be labelled as inferred rather than presented as fact.
