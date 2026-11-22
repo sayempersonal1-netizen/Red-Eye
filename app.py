@@ -1195,6 +1195,15 @@ with tabs[10]:
         rel_export=pd.DataFrame(export_relationships)
         st.download_button("EXPORT RELATIONSHIP GRAPH · CSV",rel_export.to_csv(index=False).encode("utf-8"),
             file_name="red-eye-relationships.csv",mime="text/csv")
+    export_evidence=intelligence.list_evidence(limit=3000)
+    if export_evidence:
+        evidence_export=pd.DataFrame(export_evidence)
+        st.download_button("EXPORT EVIDENCE REGISTER · CSV",evidence_export.to_csv(index=False).encode("utf-8"),
+            file_name="red-eye-evidence.csv",mime="text/csv")
+    export_alerts=intelligence.list_alerts(limit=2000)
+    if export_alerts:
+        st.download_button("EXPORT ALERT REGISTER · CSV",pd.DataFrame(export_alerts).to_csv(index=False).encode("utf-8"),
+            file_name="red-eye-alerts.csv",mime="text/csv")
 
 st.markdown("---")
 st.markdown('<div class="small-note">RED EYE is an evidence-led intelligence workspace. Source timestamps and collection status are shown separately. A missing observation is not treated as zero, and a satellite thermal detection is not automatically classified as an oil-sector event.</div>', unsafe_allow_html=True)
