@@ -518,9 +518,15 @@ def investigation_report(investigation_id: str) -> str:
     if not evidence: lines.append("No entity-specific evidence attached.")
     for item in evidence:
         lines.append(f"- {item['title']} -- {item['source']}; observed: {item['observed_at'] or 'Unknown'}; retrieved: {item['retrieved_at']}; confidence: {item['confidence']}; URL: {item['source_url'] or 'Not supplied'}. {item['detail'] or ''}")
-    lines += ["","## Limitations","This report contains recorded source observations and analyst-entered relationships only. It is not an automated verification of claims. Missing data is not evidence of absence; inferred and disputed relationships retain their stated status."]
-    return "\\n".join(lines)
-
+    assessments=list_assessments(investigation_id=investigation_id,limit=50)
+    lines += ["","## AI assessments"]
+    if not assessments: lines.append("No AI assessments saved for this investigation.")
+    for assessment in assessments:
+        lines += ["### " + str(assessment["created_at"]) + " · " + str(assessment["model"]),
+                  "The following is a model-generated analysis of the cited records, not an independently verified source fact.",
+                  assessment["content"],""]
+    lines += ["## Limitations","This report contains recorded source observations and analyst-entered relationships, plus separately labelled model assessments where available. It is not an automated verification of claims. Missing data is not evidence of absence; inferred and disputed relationships retain their stated status."]
+    return "\n".join(lines)
 
 
 def entity_brief(entity_id: str) -> dict[str, Any]:
