@@ -1,0 +1,337 @@
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from . import core
+
+
+def _now() -> str:
+    return core.iso()
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value if value is not None else {}, ensure_ascii=False, default=str)[:12000]
+
+
+def init_intelligence_store() -> None:
+    core.init_db()
+    with core.connection() as conn:
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS intel_entities (
+            entity_id TEXT PRIMARY KEY,
+            entity_type TEXT NOT NULL,
+            name TEXT NOT NULL,
+            aliases_json TEXT NOT NULL DEFAULT '[]',
+            country TEXT,
+            latitude REAL,
+            longitude REAL,
+            status TEXT NOT NULL DEFAULT 'unverified',
+            attributes_json TEXT NOT NULL DEFAULT '{}',
+            source TEXT NOT NULL,
+            source_url TEXT,
+            source_updated_at TEXT,
+            first_seen_at TEXT NOT NULL,
+            last_seen_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_intel_entities_type ON intel_entities(entity_type);
+        CREATE INDEX IF NOT EXISTS idx_intel_entities_name ON intel_entities(name);
+        CREATE TABLE IF NOT EXISTS intel_relationships (
+            relationship_id TEXT PRIMARY KEY,
+            from_entity_id TEXT NOT NULL,
+            to_entity_id TEXT NOT NULL,
+            relationship_type TEXT NOT NULL,
+            relationship_status TEXT NOT NULL,
+            confidence REAL,
+            description TEXT,
+            source TEXT NOT NULL,
+            source_url TEXT,
+            observed_at TEXT,
+            created_at TEXT NOT NULL,
+            UNIQUE(from_entity_id,to_entity_id,relationship_type,source,source_url)
+        );
+        CREATE INDEX IF NOT EXISTS idx_intel_rel_from ON intel_relationships(from_entity_id);
+        CREATE INDEX IF NOT EXISTS idx_intel_rel_to ON intel_relationships(to_entity_id);
+        CREATE TABLE IF NOT EXISTS intel_evidence (
+            evidence_id TEXT PRIMARY KEY,
+            entity_id TEXT,
+            evidence_type TEXT NOT NULL,
+            title TEXT NOT NULL,
+            detail TEXT,
+            source TEXT NOT NULL,
+            source_url TEXT,
+            observed_at TEXT,
+            retrieved_at TEXT NOT NULL,
+            confidence REAL,
+            metadata_json TEXT NOT NULL DEFAULT '{}'
+        );
+        CREATE INDEX IF NOT EXISTS idx_intel_evidence_entity ON intel_evidence(entity_id,retrieved_at);
+        CREATE TABLE IF NOT EXISTS intel_investigations (
+            investigation_id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            objective TEXT,
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS intel_investigation_entities (
+            investigation_id TEXT NOT NULL,
+            entity_id TEXT NOT NULL,
+            added_at TEXT NOT NULL,
+            note TEXT,
+            PRIMARY KEY(investigation_id,entity_id)
+        );
+        """)
+        conn.commit()
+
+
+def upsert_entity(
+    entity_id: str,
+    entity_type: str,
+    name: str,
+    *,
+    aliases: list[str] | None = None,
+    country: str | None = None,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    status: str = "unverified",
+    attributes: dict[str, Any] | None = None,
+    source: str = "Analyst entry",
+    source_url: str | None = None,
+    source_updated_at: str | None = None,
+) -> dict[str, Any]:
+    init_intelligence_store()
+    entity_id = str(entity_id).strip()[:240]
+    entity_type = str(entity_type).strip().lower()[:60]
+    name = str(name).strip()[:300]
+    if not entity_id or not entity_type or not name:
+        raise ValueError("Entity ID, type and name are required.")
+    if latitude is not None and not -90 <= float(latitude) <= 90:
+        raise ValueError("Latitude must be between -90 and 90.")
+    if longitude is not None and not -180 <= float(longitude) <= 180:
+        raise ValueError("Longitude must be between -180 and 180.")
+    now = _now()
+    with core.connection() as conn:
+        conn.execute("""
+        INSERT INTO intel_entities(entity_id,entity_type,name,aliases_json,country,latitude,longitude,status,
+          attributes_json,source,source_url,source_updated_at,first_seen_at,last_seen_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(entity_id) DO UPDATE SET
+          entity_type=excluded.entity_type,name=excluded.name,
+          aliases_json=excluded.aliases_json,country=COALESCE(excluded.country,intel_entities.country),
+          latitude=COALESCE(excluded.latitude,intel_entities.latitude),
+          longitude=COALESCE(excluded.longitude,intel_entities.longitude),
+          status=excluded.status,attributes_json=excluded.attributes_json,
+          source=excluded.source,source_url=COALESCE(excluded.source_url,intel_entities.source_url),
+          source_updated_at=COALESCE(excluded.source_updated_at,intel_entities.source_updated_at),
+          last_seen_at=excluded.last_seen_at
+        """, (entity_id,entity_type,name,_json(aliases or []),country,latitude,longitude,status,
+              _json(attributes or {}),source,source_url,source_updated_at,now,now))
+        conn.commit()
+    return get_entity(entity_id) or {}
+
+
+def _entity(row: Any) -> dict[str, Any]:
+    item = dict(row)
+    for field in ("aliases_json", "attributes_json"):
+        try:
+            item[field.removesuffix("_json")] = json.loads(item.pop(field) or ("[]" if field.startswith("aliases") else "{}"))
+        except (TypeError, ValueError):
+            item[field.removesuffix("_json")] = [] if field.startswith("aliases") else {}
+    return item
+
+
+def get_entity(entity_id: str) -> dict[str, Any] | None:
+    init_intelligence_store()
+    with core.connection() as conn:
+        row = conn.execute("SELECT * FROM intel_entities WHERE entity_id=?", (entity_id,)).fetchone()
+    return _entity(row) if row else None
+
+
+def list_entities(*, entity_type: str | None = None, query: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
+    init_intelligence_store()
+    clauses, params = [], []
+    if entity_type and entity_type != "All":
+        clauses.append("entity_type=?"); params.append(entity_type.lower())
+    if query and query.strip():
+        clauses.append("(name LIKE ? OR aliases_json LIKE ? OR entity_id LIKE ?)")
+        term = f"%{query.strip()[:100]}%"
+        params.extend([term,term,term])
+    params.append(max(1,min(int(limit),5000)))
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    with core.connection() as conn:
+        rows = conn.execute(f"SELECT * FROM intel_entities{where} ORDER BY last_seen_at DESC,name LIMIT ?",params).fetchall()
+    return [_entity(row) for row in rows]
+
+
+def sync_existing_records() -> dict[str, int]:
+    """Index only records already stored locally; performs no network requests."""
+    init_intelligence_store()
+    asset_count = vessel_count = evidence_count = 0
+    for asset in __import__("red_eye.assets", fromlist=["list_assets"]).list_assets(limit=5000):
+        upsert_entity(
+            asset["asset_id"], "facility_asset", asset["name"],
+            latitude=asset["latitude"], longitude=asset["longitude"],
+            status="mapped_unverified", attributes={"asset_type":asset["asset_type"],"osm_tags":asset.get("tags",{})},
+            source=asset["source"], source_url=asset["source_url"], source_updated_at=asset.get("source_updated_at"),
+        )
+        asset_count += 1
+    for vessel in core.vessel_positions(limit=10000):
+        entity_id = f"vessel:mmsi:{vessel['mmsi']}"
+        name = (vessel.get("ship_name") or "").strip() or f"Vessel MMSI {vessel['mmsi']}"
+        upsert_entity(
+            entity_id, "vessel", name, aliases=[vessel["mmsi"]],
+            latitude=vessel["latitude"], longitude=vessel["longitude"],
+            status="ais_observed", attributes={
+                "mmsi":vessel["mmsi"],"imo":vessel.get("imo"),"ship_type":vessel.get("ship_type"),
+                "call_sign":vessel.get("call_sign"),"destination_reported":vessel.get("destination"),
+                "speed_knots":vessel.get("sog"),"course_degrees":vessel.get("cog"),
+                "position_observed_at":vessel.get("observed_at"),"position_retrieved_at":vessel.get("retrieved_at"),
+            }, source="AISstream", source_url="https://www.aisstream.io/")
+        vessel_count += 1
+    # Preserve individual source records as evidence without interpreting them as incidents.
+    observations = core.observations(limit=5000)
+    for obs in observations:
+        evidence_id = f"observation:{obs['id']}"
+        add_evidence(
+            evidence_id=evidence_id, entity_id=None, evidence_type="market_or_economic_observation",
+            title=f"{obs['metric']} · {obs['value']} {obs.get('unit') or ''}".strip(),
+            detail=f"Provider observation dated {obs.get('observed_at')}; retrieved {obs.get('retrieved_at')}.",
+            source=obs["provider"], observed_at=obs.get("observed_at"),
+            confidence=1.0, metadata={"metric":obs["metric"],"value":obs["value"],"unit":obs.get("unit"),
+                                     "session_id":obs.get("session_id"),"cycle":obs.get("cycle_number")},
+        )
+        evidence_count += 1
+    return {"assets_indexed":asset_count,"vessel_records_indexed":vessel_count,"observations_indexed":evidence_count}
+
+
+def create_relationship(
+    from_entity_id: str, to_entity_id: str, relationship_type: str, *,
+    relationship_status: str = "analyst_confirmed", confidence: float | None = None,
+    description: str = "", source: str = "Analyst entry", source_url: str | None = None,
+    observed_at: str | None = None,
+) -> dict[str, Any]:
+    init_intelligence_store()
+    if from_entity_id == to_entity_id:
+        raise ValueError("An entity cannot be related to itself.")
+    if not get_entity(from_entity_id) or not get_entity(to_entity_id):
+        raise ValueError("Both entities must exist before linking them.")
+    allowed = {"observed","analyst_confirmed","inferred","disputed"}
+    if relationship_status not in allowed:
+        raise ValueError("Unsupported relationship status.")
+    if confidence is not None and not 0 <= float(confidence) <= 1:
+        raise ValueError("Confidence must be between 0 and 1.")
+    rel_id = str(uuid.uuid4())
+    with core.connection() as conn:
+        conn.execute("""
+        INSERT INTO intel_relationships(relationship_id,from_entity_id,to_entity_id,relationship_type,
+          relationship_status,confidence,description,source,source_url,observed_at,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(from_entity_id,to_entity_id,relationship_type,source,source_url)
+        DO UPDATE SET relationship_status=excluded.relationship_status,confidence=excluded.confidence,
+          description=excluded.description,observed_at=excluded.observed_at
+        """,(rel_id,from_entity_id,to_entity_id,str(relationship_type).strip()[:100],
+             relationship_status,confidence,str(description)[:2000],str(source)[:120],source_url,observed_at,_now()))
+        conn.commit()
+        row=conn.execute("""SELECT * FROM intel_relationships WHERE from_entity_id=? AND to_entity_id=?
+          AND relationship_type=? AND source=? AND source_url IS ?""",
+          (from_entity_id,to_entity_id,str(relationship_type).strip()[:100],str(source)[:120],source_url)).fetchone()
+    return dict(row)
+
+
+def list_relationships(entity_id: str | None = None, limit: int = 1000) -> list[dict[str, Any]]:
+    init_intelligence_store()
+    params: list[Any] = []
+    where = ""
+    if entity_id:
+        where = " WHERE from_entity_id=? OR to_entity_id=?"; params.extend([entity_id,entity_id])
+    params.append(max(1,min(int(limit),5000)))
+    with core.connection() as conn:
+        rows=conn.execute(f"SELECT * FROM intel_relationships{where} ORDER BY created_at DESC LIMIT ?",params).fetchall()
+    return [dict(row) for row in rows]
+
+
+def add_evidence(
+    *, evidence_id: str | None = None, entity_id: str | None, evidence_type: str,
+    title: str, detail: str = "", source: str, source_url: str | None = None,
+    observed_at: str | None = None, confidence: float | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    init_intelligence_store()
+    if entity_id and not get_entity(entity_id):
+        raise ValueError("Evidence entity does not exist.")
+    if confidence is not None and not 0 <= float(confidence) <= 1:
+        raise ValueError("Confidence must be between 0 and 1.")
+    eid=evidence_id or str(uuid.uuid4())
+    with core.connection() as conn:
+        conn.execute("""
+        INSERT OR IGNORE INTO intel_evidence(evidence_id,entity_id,evidence_type,title,detail,source,
+          source_url,observed_at,retrieved_at,confidence,metadata_json)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)
+        """,(eid,entity_id,str(evidence_type)[:100],str(title)[:500],str(detail)[:4000],
+             str(source)[:120],source_url,observed_at,_now(),confidence,_json(metadata or {})))
+        conn.commit()
+        row=conn.execute("SELECT * FROM intel_evidence WHERE evidence_id=?",(eid,)).fetchone()
+    return dict(row) if row else {}
+
+
+def list_evidence(entity_id: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
+    init_intelligence_store()
+    params: list[Any]=[]
+    where=""
+    if entity_id:
+        where=" WHERE entity_id=?";params.append(entity_id)
+    params.append(max(1,min(int(limit),3000)))
+    with core.connection() as conn:
+        rows=conn.execute(f"SELECT * FROM intel_evidence{where} ORDER BY retrieved_at DESC LIMIT ?",params).fetchall()
+    return [dict(row) for row in rows]
+
+
+def create_investigation(title: str, objective: str = "") -> dict[str, Any]:
+    init_intelligence_store()
+    title=str(title).strip()[:240]
+    if len(title)<3: raise ValueError("Investigation title must contain at least 3 characters.")
+    iid=str(uuid.uuid4()); now=_now()
+    with core.connection() as conn:
+        conn.execute("INSERT INTO intel_investigations VALUES(?,?,?,?,?,?)",
+                     (iid,title,str(objective)[:3000],"open",now,now))
+        conn.commit()
+    return get_investigation(iid) or {}
+
+
+def get_investigation(investigation_id: str) -> dict[str, Any] | None:
+    init_intelligence_store()
+    with core.connection() as conn:
+        row=conn.execute("SELECT * FROM intel_investigations WHERE investigation_id=?",(investigation_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def list_investigations(limit: int = 100) -> list[dict[str, Any]]:
+    init_intelligence_store()
+    with core.connection() as conn:
+        rows=conn.execute("SELECT * FROM intel_investigations ORDER BY updated_at DESC LIMIT ?",(max(1,min(int(limit),500))).fetchall()
+    return [dict(row) for row in rows]
+
+
+def attach_entity(investigation_id: str, entity_id: str, note: str = "") -> None:
+    init_intelligence_store()
+    if not get_investigation(investigation_id) or not get_entity(entity_id):
+        raise ValueError("Investigation and entity must both exist.")
+    with core.connection() as conn:
+        conn.execute("INSERT OR IGNORE INTO intel_investigation_entities VALUES(?,?,?,?)",
+                     (investigation_id,entity_id,_now(),str(note)[:1000]))
+        conn.execute("UPDATE intel_investigations SET updated_at=? WHERE investigation_id=?",
+                     (_now(),investigation_id))
+        conn.commit()
+
+
+def investigation_entities(investigation_id: str) -> list[dict[str, Any]]:
+    init_intelligence_store()
+    with core.connection() as conn:
+        rows=conn.execute("""SELECT e.*,ie.added_at,ie.note FROM intel_investigation_entities ie
+          JOIN intel_entities e ON e.entity_id=ie.entity_id WHERE ie.investigation_id=?
+          ORDER BY ie.added_at DESC""",(investigation_id,)).fetchall()
+    return [_entity(row) | {"added_at":row["added_at"],"note":row["note"]} for row in rows]
