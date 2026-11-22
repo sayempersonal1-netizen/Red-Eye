@@ -5,6 +5,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from red_eye.assets import ASSET_TYPES, discover_assets, get_asset, list_assets, resolve_place_bbox
+from red_eye import intelligence, research
 
 from red_eye.core import (
     credentials_status, get_active_session, get_latest_session, init_db,
@@ -243,7 +244,7 @@ def live_controls():
 
 live_controls()
 
-tabs = st.tabs(["01  Overview", "02  Markets", "03  Maritime", "04  Assets", "05  Evidence", "06  Archive"])
+tabs = st.tabs(["01 Overview", "02 Markets", "03 Maritime", "04 Assets", "05 Evidence", "06 Archive", "07 Network", "08 Investigations", "09 Research"])
 
 with tabs[0]:
     session = get_active_session()
@@ -643,6 +644,202 @@ with tabs[5]:
     if latest_session:
         st.markdown("#### Last collection session")
         st.json({k:latest_session.get(k) for k in ("started_at","ends_at","status","completed_cycles","last_cycle_at")})
+
+
+with tabs[6]:
+    st.markdown("#### Entity network")
+    st.caption("A connected intelligence graph. Only relationships supported by an imported source or explicitly entered by an analyst are shown. Opening this workspace never calls external providers.")
+    if st.button("INDEX STORED ASSETS, VESSELS & OBSERVATIONS", type="primary", key="intel_sync"):
+        with st.spinner("Indexing records already stored in RED EYE…"):
+            indexed = intelligence.sync_existing_records()
+        st.success(f"Indexed {indexed['assets_indexed']} mapped assets, {indexed['vessel_records_indexed']} vessel records and {indexed['observations_indexed']} observations.")
+    entities = intelligence.list_entities(limit=2000)
+    if not entities:
+        st.info("The intelligence index is empty. Search and save assets in the Assets section, collect AIS observations with GO LIVE, then index the stored records here.")
+    else:
+        entity_types = ["All"] + sorted({e["entity_type"] for e in entities})
+        f1, f2 = st.columns([1, 1.4])
+        with f1:
+            entity_type_filter = st.selectbox("Entity class", entity_types, key="intel_type_filter")
+        with f2:
+            entity_query = st.text_input("Find an entity", placeholder="Name, MMSI or source ID", key="intel_entity_query")
+        filtered_entities = intelligence.list_entities(entity_type=entity_type_filter, query=entity_query, limit=1000)
+        st.caption(f"{len(filtered_entities):,} matching entities · {len(intelligence.list_relationships(limit=5000)):,} recorded relationships")
+        if filtered_entities:
+            entity_labels = {e["entity_id"]: f"{e['name']} · {e['entity_type']} · {e['entity_id']}" for e in filtered_entities}
+            selected_entity_id = st.selectbox("Inspect entity", list(entity_labels), format_func=lambda x: entity_labels[x], key="intel_selected_entity")
+            selected_entity = intelligence.get_entity(selected_entity_id)
+            if selected_entity:
+                pcols = st.columns(4)
+                pcols[0].metric("Entity type", selected_entity["entity_type"])
+                pcols[1].metric("Status", selected_entity["status"])
+                pcols[2].metric("Country", selected_entity.get("country") or "Not reported")
+                pcols[3].metric("Coordinates", f"{selected_entity['latitude']:.4f}, {selected_entity['longitude']:.4f}" if selected_entity.get("latitude") is not None and selected_entity.get("longitude") is not None else "Not reported")
+                st.caption(f"Entity ID: {selected_entity['entity_id']} · Source: {selected_entity['source']} · Last indexed: {selected_entity['last_seen_at']}")
+                if selected_entity.get("source_url"):
+                    st.link_button("OPEN SOURCE RECORD", selected_entity["source_url"])
+                st.markdown("**Attributes / source fields**")
+                st.json(selected_entity.get("attributes") or {}, expanded=False)
+                rels = intelligence.list_relationships(selected_entity_id, limit=250)
+                if rels:
+                    related_ids = {selected_entity_id}
+                    for rel in rels:
+                        related_ids.add(rel["from_entity_id"])
+                        related_ids.add(rel["to_entity_id"])
+                    graph_nodes = [intelligence.get_entity(eid) for eid in related_ids]
+                    graph_nodes = [node for node in graph_nodes if node]
+                    count = len(graph_nodes)
+                    positions = {node["entity_id"]: (float(__import__("math").cos(2*__import__("math").pi*i/max(count,1))), float(__import__("math").sin(2*__import__("math").pi*i/max(count,1)))) for i,node in enumerate(graph_nodes)}
+                    gx, gy, gt = [], [], []
+                    for rel in rels:
+                        x0,y0=positions[rel["from_entity_id"]]; x1,y1=positions[rel["to_entity_id"]]
+                        gx.extend([x0,x1,None]); gy.extend([y0,y1,None])
+                        gt.append(f"{rel['relationship_type']} · {rel['relationship_status']}")
+                    fig_graph = go.Figure()
+                    fig_graph.add_trace(go.Scatter(x=gx,y=gy,mode="lines",line=dict(width=1.3,color="#657483"),hoverinfo="none",name="Relationships"))
+                    fig_graph.add_trace(go.Scatter(
+                        x=[positions[n["entity_id"]][0] for n in graph_nodes],
+                        y=[positions[n["entity_id"]][1] for n in graph_nodes],
+                        mode="markers+text",text=[n["name"][:30] for n in graph_nodes],textposition="bottom center",
+                        marker=dict(size=[22 if n["entity_id"]==selected_entity_id else 15 for n in graph_nodes],
+                                    color=["#d94b48" if n["entity_id"]==selected_entity_id else "#79b9c5" for n in graph_nodes],
+                                    line=dict(width=1,color="#dce4ea")),
+                        customdata=[[n["entity_type"],n["entity_id"]] for n in graph_nodes],
+                        hovertemplate="<b>%{text}</b><br>%{customdata[0]}<br>%{customdata[1]}<extra></extra>",name="Entities"))
+                    fig_graph.update_layout(height=470,showlegend=False,margin=dict(l=10,r=10,t=20,b=55),
+                        paper_bgcolor="#0e141b",plot_bgcolor="#0e141b",font=dict(color="#cbd4dc",size=10),
+                        xaxis=dict(visible=False,range=[-1.35,1.35]),yaxis=dict(visible=False,range=[-1.35,1.35],scaleanchor="x"))
+                    st.plotly_chart(fig_graph,use_container_width=True)
+                    st.dataframe(pd.DataFrame([{"From":r["from_entity_id"],"Relationship":r["relationship_type"],"To":r["to_entity_id"],"Status":r["relationship_status"],"Confidence":r["confidence"],"Source":r["source"],"Evidence URL":r["source_url"]} for r in rels]),hide_index=True,use_container_width=True)
+                else:
+                    st.info("No verified or analyst-recorded links exist for this entity yet. Add a relationship below; RED EYE will not guess ownership, cargo, destination or operator links.")
+                ev = intelligence.list_evidence(selected_entity_id, limit=100)
+                st.markdown("**Entity evidence**")
+                if ev:
+                    st.dataframe(pd.DataFrame([{"Evidence":e["title"],"Type":e["evidence_type"],"Source":e["source"],"Observed":e["observed_at"],"Retrieved":e["retrieved_at"],"Confidence":e["confidence"],"URL":e["source_url"]} for e in ev]),hide_index=True,use_container_width=True)
+                else:
+                    st.caption("No entity-specific evidence has been attached.")
+        st.markdown("---")
+        st.markdown("#### Record a relationship")
+        if len(entities) >= 2:
+            entity_labels_all = {e["entity_id"]: f"{e['name']} · {e['entity_type']}" for e in entities}
+            with st.form("intel_relationship_form"):
+                left = st.selectbox("From entity", list(entity_labels_all), format_func=lambda x:entity_labels_all[x])
+                right = st.selectbox("To entity", list(entity_labels_all), index=1, format_func=lambda x:entity_labels_all[x])
+                rel_type = st.selectbox("Relationship", ["operates","owns","located_at","supplies","receives_from","transports_to","connected_by_pipeline","observed_near","associated_with","other"])
+                rel_status = st.selectbox("Evidence status", ["analyst_confirmed","observed","inferred","disputed"])
+                rel_confidence = st.slider("Confidence",0.0,1.0,0.5,0.05)
+                rel_description = st.text_area("What supports this relationship?", placeholder="Describe the evidence. Do not enter an assumption as a fact.")
+                rel_source = st.text_input("Source / attribution", value="Analyst entry")
+                rel_url = st.text_input("Evidence URL (optional)")
+                submitted = st.form_submit_button("SAVE RELATIONSHIP")
+            if submitted:
+                try:
+                    intelligence.create_relationship(left,right,rel_type,relationship_status=rel_status,
+                        confidence=rel_confidence,description=rel_description,source=rel_source,source_url=rel_url or None)
+                    st.success("Relationship saved with its evidence status and attribution.")
+                    st.rerun()
+                except Exception as exc:
+                    st.error(str(exc))
+        else:
+            st.caption("At least two indexed entities are required to create a relationship.")
+
+with tabs[7]:
+    st.markdown("#### Investigations")
+    st.caption("Create a case workspace, define its objective and attach the entities relevant to the inquiry.")
+    with st.form("new_investigation_form"):
+        case_title = st.text_input("Investigation title", placeholder="e.g. Ras Tanura export terminal review")
+        case_objective = st.text_area("Objective / question", placeholder="What are you trying to establish?")
+        make_case = st.form_submit_button("CREATE INVESTIGATION", type="primary")
+    if make_case:
+        try:
+            intelligence.create_investigation(case_title,case_objective)
+            st.success("Investigation created.")
+            st.rerun()
+        except Exception as exc:
+            st.error(str(exc))
+    cases = intelligence.list_investigations()
+    entities = intelligence.list_entities(limit=2000)
+    if cases:
+        case_labels = {c["investigation_id"]:c["title"] for c in cases}
+        chosen_case_id = st.selectbox("Open investigation",list(case_labels),format_func=lambda x:case_labels[x],key="open_case")
+        case = intelligence.get_investigation(chosen_case_id)
+        if case:
+            st.markdown(f"**{case['title']}**")
+            st.caption(f"Status: {case['status']} · Created: {case['created_at']} · Updated: {case['updated_at']}")
+            st.write(case.get("objective") or "No objective recorded.")
+            if entities:
+                labels={e["entity_id"]:f"{e['name']} · {e['entity_type']}" for e in entities}
+                with st.form("attach_case_entity_form"):
+                    entity_to_attach=st.selectbox("Attach entity",list(labels),format_func=lambda x:labels[x])
+                    analyst_note=st.text_input("Analyst note")
+                    attach=st.form_submit_button("ADD TO INVESTIGATION")
+                if attach:
+                    try:
+                        intelligence.attach_entity(chosen_case_id,entity_to_attach,analyst_note)
+                        st.success("Entity attached.")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(str(exc))
+            case_entities=intelligence.investigation_entities(chosen_case_id)
+            st.markdown("**Entities in this investigation**")
+            if case_entities:
+                st.dataframe(pd.DataFrame([{"Entity":e["name"],"Type":e["entity_type"],"Added":e["added_at"],"Note":e["note"]} for e in case_entities]),hide_index=True,use_container_width=True)
+            else:
+                st.caption("No entities attached yet.")
+    else:
+        st.info("No investigations have been created.")
+
+with tabs[8]:
+    st.markdown("#### Open-source research")
+    st.caption("On-demand public research. Searches run only when you submit them; results are attributed to the source and do not automatically become verified facts.")
+    st.markdown("##### Global news search · GDELT")
+    with st.form("gdelt_research_form"):
+        news_query=st.text_input("Search phrase",placeholder='e.g. "Saudi Aramco" refinery OR export')
+        news_window=st.selectbox("Coverage window",["1d","7d","30d","90d"],index=2)
+        news_go=st.form_submit_button("SEARCH GLOBAL NEWS",type="primary")
+    if news_go:
+        try:
+            with st.spinner("Searching GDELT's monitored news coverage…"):
+                st.session_state["red_eye_gdelt_results"]=research.search_global_news(news_query,timespan=news_window)
+        except Exception as exc:
+            st.error(str(exc))
+    news_data=st.session_state.get("red_eye_gdelt_results")
+    if news_data:
+        st.caption(f"{news_data['count']} articles · {news_data['query']} · {news_data['timespan']} · Retrieved {news_data['retrieved_at']} · GDELT DOC 2.0")
+        if news_data["articles"]:
+            st.dataframe(pd.DataFrame([{"Headline":a["title"],"Publisher":a["domain"],"Published":a["published_at"],"Country":a["source_country"],"URL":a["url"]} for a in news_data["articles"]]),hide_index=True,use_container_width=True)
+            if entities:
+                labels={e["entity_id"]:f"{e['name']} · {e['entity_type']}" for e in entities}
+                article_idx=st.selectbox("Select article to attach as evidence",range(len(news_data["articles"])),format_func=lambda i:news_data["articles"][i]["title"][:100])
+                evidence_entity=st.selectbox("Attach article to entity",list(labels),format_func=lambda x:labels[x],key="gdelt_entity")
+                article=news_data["articles"][article_idx]
+                if st.button("SAVE ARTICLE AS ENTITY EVIDENCE"):
+                    intelligence.add_evidence(entity_id=evidence_entity,evidence_type="news_article",title=article["title"],
+                        detail=f"Publisher: {article.get('domain')} · Published: {article.get('published_at')}",
+                        source="GDELT DOC 2.0",source_url=article["url"],observed_at=article.get("published_at"),confidence=None)
+                    st.success("Article saved as attributed evidence. Its claims are not automatically treated as verified.")
+        else:
+            st.info("GDELT returned no matching articles for this query and period.")
+        st.caption("GDELT monitors online news coverage; coverage volume is not proof of an event and may reflect duplication, reporting bias or syndication. Source: https://www.gdeltproject.org/")
+    st.markdown("---")
+    st.markdown("##### Country economic context · World Bank")
+    with st.form("world_bank_form"):
+        wb_code=st.text_input("Country code (ISO alpha-2 or alpha-3)",placeholder="SAU, USA, BGD")
+        wb_go=st.form_submit_button("FETCH COUNTRY INDICATORS")
+    if wb_go:
+        try:
+            with st.spinner("Retrieving latest available World Bank observations…"):
+                st.session_state["red_eye_wb_results"]=research.world_bank_country_indicators(wb_code)
+        except Exception as exc:
+            st.error(str(exc))
+    wb_data=st.session_state.get("red_eye_wb_results")
+    if wb_data:
+        st.caption(f"{wb_data['country']} · Retrieved {wb_data['retrieved_at']} · World Bank Indicators API v2")
+        if wb_data["results"]:
+            st.dataframe(pd.DataFrame([{"Indicator":r["indicator_name"],"Value":r["value"],"Unit":r["unit"],"Year":r["year"],"Source":r["source"],"URL":r["source_url"]} for r in wb_data["results"]]),hide_index=True,use_container_width=True)
+        else:
+            st.info("No observations returned for this country and indicator set.")
 
 st.markdown("---")
 st.markdown('<div class="small-note">RED EYE is an evidence-led intelligence workspace. Source timestamps and collection status are shown separately. A missing observation is not treated as zero, and a satellite thermal detection is not automatically classified as an oil-sector event.</div>', unsafe_allow_html=True)
