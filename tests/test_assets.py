@@ -40,7 +40,7 @@ def test_normalize_way_uses_center_and_preserves_evidence():
         "id": 123,
         "timestamp": "2026-11-01T10:00:00Z",
         "center": {"lat": 23.7, "lon": 90.4},
-        "tags": {"man_made": "storage_tank", "name": "Tank 12", "capacity": "5000"},
+        "tags": {"man_made": "storage_tank", "content": "oil", "name": "Tank 12", "capacity": "5000"},
     })
     assert result["asset_id"] == "osm:way:123"
     assert result["name"] == "Tank 12"
@@ -60,7 +60,7 @@ def test_discovery_persists_assets_without_fake_fields(tmp_path, monkeypatch):
             return {"elements": [{
                 "type": "node", "id": 456, "lat": 23.8, "lon": 90.3,
                 "timestamp": "2026-11-01T10:00:00Z",
-                "tags": {"man_made": "storage_tank", "name": "Test tank"},
+                "tags": {"man_made": "storage_tank", "content": "oil", "name": "Test tank"},
             }]}
 
     class HTTP:
