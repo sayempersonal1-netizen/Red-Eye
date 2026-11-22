@@ -36,7 +36,7 @@ def planet_catalog_search(
         {"type":"GeometryFilter","field_name":"geometry","relation":"intersects",
          "config":{"type":"Point","coordinates":[lon,lat]}},
     ]
-    if cloud_cover_max is not None:
+    if cloud_cover_max is not None and item_type != "TanagerMethane":
         filters.append({"type":"RangeFilter","field_name":"cloud_cover","config":{"lte":float(cloud_cover_max)}})
     payload={"item_types":[item_type],"filter":{"type":"AndFilter","config":filters}}
     response=http.post(
@@ -77,7 +77,7 @@ def planet_fetch_preview(thumbnail_url: str, api_key: str, *, http: Any = reques
     key=str(api_key or "").strip()
     if not key: raise ValueError("Planet API key is not configured.")
     parsed=urlparse(str(thumbnail_url or ""))
-    if parsed.scheme!="https" or not (parsed.hostname or "").endswith("planet.com"):
+    if parsed.scheme!="https" or not ((parsed.hostname or "")=="planet.com" or (parsed.hostname or "").endswith(".planet.com")):
         raise ValueError("Preview URL is not an approved Planet HTTPS host.")
     response=http.get(thumbnail_url,auth=(key,""),timeout=(10,35))
     response.raise_for_status()
