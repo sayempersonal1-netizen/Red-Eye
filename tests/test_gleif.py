@@ -56,3 +56,21 @@ def test_gleif_search_validates_query():
     import pytest
     with pytest.raises(ValueError):
         gleif.search_companies("x",http=object())
+
+
+
+def test_gleif_missing_parent_is_reported_as_unavailable_not_no_parent():
+    lei="5493001KJTIIGC8Y1R12"
+    class HTTP:
+        @staticmethod
+        def get(url,headers,params=None,timeout=None):
+            if url.endswith("/direct-parent"):
+                return Response({},404)
+            if url.endswith("/ultimate-parent"):
+                return Response({},404)
+            if url.endswith("/direct-children"):
+                return Response({"data":[]})
+            return Response({},404)
+    result=gleif.ownership_links(lei,http=HTTP)
+    assert len(result["unavailable"])==3
+    assert "No record returned" in result["unavailable"][0]["reason"]
