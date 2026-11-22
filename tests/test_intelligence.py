@@ -73,3 +73,32 @@ def test_sync_indexes_only_locally_stored_asset_and_vessel_records(tmp_path, mon
     assert result["vessel_records_indexed"] == 1
     assert intelligence.get_entity("osm:node:5")["name"] == "Mapped Tank"
     assert intelligence.get_entity("vessel:mmsi:123456789")["attributes"]["mmsi"] == "123456789"
+
+
+
+def test_watchlist_evidence_creates_alert_and_can_be_resolved(tmp_path, monkeypatch):
+    _db(tmp_path, monkeypatch)
+    intelligence.upsert_entity("vessel:1","vessel","Test Vessel")
+    intelligence.watch_entity("vessel:1","high","Monitor route")
+    intelligence.add_evidence(entity_id="vessel:1",evidence_type="news_article",
+        title="Port closure report",source="GDELT",source_url="https://news.example/1")
+    alerts=intelligence.list_alerts("open")
+    assert len(alerts)==1
+    assert alerts[0]["entity_id"]=="vessel:1"
+    intelligence.update_alert_status(alerts[0]["alert_id"],"acknowledged")
+    assert intelligence.list_alerts("acknowledged")[0]["status"]=="acknowledged"
+
+
+def test_investigation_report_preserves_relationships_and_limitations(tmp_path, monkeypatch):
+    _db(tmp_path, monkeypatch)
+    case=intelligence.create_investigation("Supply-chain review","Map known links.")
+    intelligence.upsert_entity("ship:1","vessel","Vessel One",source="AISstream")
+    intelligence.upsert_entity("port:1","port","Port One",source="OSM")
+    intelligence.attach_entity(case["investigation_id"],"ship:1")
+    intelligence.attach_entity(case["investigation_id"],"port:1")
+    intelligence.create_relationship("ship:1","port:1","destination_reported",
+        relationship_status="observed",source="AISstream",description="Destination field in AIS static data")
+    report=intelligence.investigation_report(case["investigation_id"])
+    assert "Supply-chain review" in report
+    assert "destination_reported" in report
+    assert "not an automated verification" in report
