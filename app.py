@@ -965,6 +965,24 @@ with tabs[8]:
                 st.info("No Planet catalog scenes matched this location, item type and date range.")
             if planet_results.get("next_page"):
                 st.caption("Additional catalog pages are available from Planet; this interface currently shows the first bounded page.")
+    st.markdown("---")
+    st.markdown("##### OPIE Earth data connection")
+    st.caption("OPIE's published quick-start documents an authentication ping. RED EYE can verify that connection, but the API reference's data operations are not sufficiently exposed in the public documentation parser to safely implement more routes.")
+    opie_key=core.secret("OPIE_API_KEY",APP_SECRETS) or core.secret("OPIE_KEY",APP_SECRETS)
+    if not opie_key:
+        st.caption("OPIE API key not detected in Streamlit secrets.")
+    elif st.button("VERIFY OPIE AUTHENTICATION",key="opie_auth_check"):
+        try:
+            with st.spinner("Checking OPIE API authentication…"):
+                opie_result=research.opie_auth_check(opie_key)
+            st.session_state["red_eye_opie_auth"]=opie_result
+            st.success("OPIE authentication endpoint responded successfully.")
+        except Exception as exc:
+            st.error(str(exc))
+    opie_status=st.session_state.get("red_eye_opie_auth")
+    if opie_status:
+        st.json({"authenticated":opie_status["authenticated"],"source":opie_status["source"],
+                 "endpoint":opie_status["endpoint"],"response":opie_status["response"]},expanded=False)
 with tabs[9]:
     st.markdown("#### Alerts & watchlist")
     st.caption("Evidence added to watched entities creates an informational alert. These are workflow notifications, not claims that an incident has been verified.")
