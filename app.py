@@ -920,6 +920,8 @@ with tabs[8]:
                         start_date=planet_dates[0].isoformat(),end_date=planet_dates[1].isoformat(),
                         item_type=planet_type,cloud_cover_max=max_cloud/100,limit=50)
                 st.session_state["red_eye_planet_entity"]=planet_entity_id
+                st.session_state["red_eye_planet_preview"]=None
+                st.session_state["red_eye_planet_preview_scene"]=None
             except Exception as exc:
                 st.error(str(exc))
         planet_results=st.session_state.get("red_eye_planet_results")
@@ -944,9 +946,10 @@ with tabs[8]:
                 if scene.get("thumbnail_url") and st.button("FETCH SCENE THUMBNAIL PREVIEW",key="planet_preview"):
                     try:
                         st.session_state["red_eye_planet_preview"]=planet.planet_fetch_preview(scene["thumbnail_url"],planet_key)
+                        st.session_state["red_eye_planet_preview_scene"]=scene["id"]
                     except Exception as exc:
                         st.error(str(exc))
-                if st.session_state.get("red_eye_planet_preview"):
+                if st.session_state.get("red_eye_planet_preview") and st.session_state.get("red_eye_planet_preview_scene")==scene["id"]:
                     st.image(st.session_state["red_eye_planet_preview"],caption=f"Planet preview · {scene['id']}",use_container_width=True)
                 if st.button("SAVE SCENE AS ENTITY EVIDENCE",key="planet_save_evidence"):
                     target_id=st.session_state.get("red_eye_planet_entity")
