@@ -42,6 +42,19 @@ Provider documentation: [EIA API v2](https://www.eia.gov/opendata/documentation.
 
 Recognized but not yet active in this release: OpenWeather. AISstream is sampled server-side over its documented WebSocket endpoint; the key is never sent to the browser. The sample is not a continuous global feed and AISstream provides no delivery SLA or durable replay.
 
+## Oil asset discovery
+
+The Storage & infrastructure workspace includes an explicit, on-demand OpenStreetMap lookup. Enter a place, port or industrial area; RED EYE geocodes it with Nominatim, then searches a bounded area in Overpass for mapped oil refineries, oil storage tanks, oil terminals/depots, petroleum wells and pipelines tagged as oil/petroleum-related.
+
+- No geocoding or Overpass request runs when the app opens. The user must submit the search.
+- Search boundaries are limited to 8 degrees in each direction to avoid broad, expensive public-service queries.
+- Each result is stored as an individual OSM node, way or relation with its source URL, source edit timestamp, tags and RED EYE first/last-seen timestamps.
+- Generic storage tanks, refineries and pipelines are not classified as oil assets unless oil-specific tags support that classification.
+- OSM is community-mapped and incomplete. An absent result does not prove an asset is absent; mapped tags do not establish current operating status, capacity, ownership or inventory.
+- A way/relation is represented by its mapped center point in this first version. This is not a complete pipeline geometry or facility boundary.
+
+Public service policies and documentation: [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/) and [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API).
+
 ## Live-session behavior
 
 - Session duration: exactly 60 minutes, measured on the server in UTC.
