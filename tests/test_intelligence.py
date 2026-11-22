@@ -111,3 +111,15 @@ def test_investigation_report_preserves_relationships_and_limitations(tmp_path, 
     assert "Supply-chain review" in report
     assert "destination_reported" in report
     assert "not an automated verification" in report
+
+
+
+def test_entity_brief_reports_evidence_coverage_and_unknowns(tmp_path, monkeypatch):
+    _db(tmp_path, monkeypatch)
+    intelligence.upsert_entity("vessel:2","vessel","Vessel Two",source="AISstream",
+        attributes={"mmsi":"987654321"})
+    brief=intelligence.entity_brief("vessel:2")
+    assert brief["evidence_coverage"] == "low"
+    assert brief["evidence_count"] == 0
+    assert any("destination" in gap for gap in brief["gaps"])
+    assert "not an AI prediction" in brief["disclaimer"]
