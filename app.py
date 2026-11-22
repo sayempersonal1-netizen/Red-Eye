@@ -866,6 +866,42 @@ with tabs[7]:
                 st.dataframe(pd.DataFrame([{"Entity":e["name"],"Type":e["entity_type"],"Added":e["added_at"],"Note":e["note"]} for e in case_entities]),hide_index=True,use_container_width=True)
             else:
                 st.caption("No entities attached yet.")
+            openai_case_key=core.secret("OPENAI_API_KEY",APP_SECRETS)
+            openai_case_model=core.secret("OPENAI_MODEL",APP_SECRETS) or "gpt-6.2-astra"
+            if openai_case_key and case_entities:
+                if st.button("GENERATE AI CASE ASSESSMENT",key="ai_case_"+chosen_case_id):
+                    try:
+                        case_evidence=[]
+                        case_relationships=[]
+                        for item in case_entities[:20]:
+                            dossier=intelligence.entity_dossier(item["entity_id"])
+                            case_evidence.extend(dossier["evidence"][:20])
+                            case_relationships.extend(dossier["relationships"][:40])
+                        unique_evidence={e["evidence_id"]:e for e in case_evidence}
+                        pack={"investigation":case,
+                            "entities":[{"entity_id":e["entity_id"],"name":e["name"],"entity_type":e["entity_type"],
+                                "status":e["status"],"source":e["source"],"note":e.get("note")} for e in case_entities[:20]],
+                            "relationships":case_relationships[:100],
+                            "evidence":[{k:e.get(k) for k in ("evidence_id","evidence_type","title","detail","source","source_url","observed_at","retrieved_at","confidence")} for e in list(unique_evidence.values())[:120]]}
+                        with st.spinner("Analyzing the investigation's recorded evidence…"):
+                            ai_case=research.openai_intelligence_assessment(json.dumps(pack,ensure_ascii=False,default=str)[:28000],
+                                openai_case_key,model=openai_case_model)
+                        intelligence.save_assessment(content=ai_case["text"],model=ai_case["model"],
+                            investigation_id=chosen_case_id,response_id=ai_case.get("response_id"),
+                            evidence_ids=list(unique_evidence)[:120])
+                        st.success("AI case assessment saved.")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(str(exc))
+            elif not openai_case_key:
+                st.caption("Optional AI case assessment requires OPENAI_API_KEY. No model request runs automatically.")
+            saved_case_assessments=intelligence.list_assessments(investigation_id=chosen_case_id,limit=10)
+            if saved_case_assessments:
+                with st.expander("SAVED AI CASE ASSESSMENTS"):
+                    for assessment in saved_case_assessments:
+                        st.caption(f"{assessment['created_at']} · {assessment['model']} · {len(assessment['evidence_ids'])} evidence references")
+                        st.markdown(assessment["content"])
+                        st.divider()
     else:
         st.info("No investigations have been created.")
 
