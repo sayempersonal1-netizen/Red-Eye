@@ -43,6 +43,7 @@ Provider documentation: [EIA API v2](https://www.eia.gov/opendata/documentation.
 **OpenWeather** — current weather for a selected geolocated entity, fetched only when the analyst presses the weather action. Weather is contextual information, not proof of a facility disruption. AISstream is sampled server-side over its documented WebSocket endpoint; the key is never sent to the browser. The sample is not a continuous global feed and AISstream provides no delivery SLA or durable replay.
 
 Additional public research sources:
+- **Planet Data API** — user-triggered imagery catalog search over a selected entity's coordinates, with scene metadata, permission visibility and authenticated thumbnail previews. This integration never activates assets, places orders or downloads full-resolution imagery. Planet documents the catalog and preview endpoints; full-resolution access depends on the account's permissions and product entitlements. Documentation: [Data API](https://docs.planet.com/develop/apis/data/), [Item Search](https://docs.planet.com/develop/apis/data/item-search/), [Items and Assets](https://docs.planet.com/develop/apis/data/items/).
 - **GDELT DOC 2.0** — user-triggered search of recent global news coverage. Requests are paced to avoid repeatedly hitting the public service; article matches are leads, not verified events. The provider's DOC API supports article-list, timeline and other modes and has a rolling recent-coverage window. Documentation: [GDELT DOC 2.0](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/).
 - **World Bank Indicators API v2** — user-triggered country context for GDP, inflation, oil rents, energy use and CO₂ indicators. No API key is required. Observations retain their reported year and source URL; they are not real-time indicators. Documentation: [World Bank Indicators API](https://datahelpdesk.worldbank.org/knowledgebase/articles/889392).
 
@@ -78,7 +79,7 @@ A process-local background worker can keep collecting while the browser is close
 
 The workbench now includes:
 - **Entity index** — index locally stored OSM assets, AIS vessel observations and market/economic observations into durable entity/evidence records. Indexing makes no external requests.
-- **Entity profiles** — inspect stable IDs, source attribution, raw attributes, coordinates, status and attached evidence.
+- **Entity profiles** — inspect stable IDs, source attribution, raw attributes, coordinates, status and attached evidence, plus a deterministic evidence-coverage brief that lists source counts and missing fields.
 - **Relationship graph** — record directional links with relationship type, status (observed, analyst-confirmed, inferred or disputed), confidence, description and source attribution. The system does not auto-invent operator, owner, cargo or route relationships.
 - **Investigations** — create case workspaces, define objectives and attach entities with analyst notes.
 - **Watchlists and alerts** — prioritize entities and generate informational alerts when new evidence is attached to a watched entity; acknowledge or resolve alerts.
