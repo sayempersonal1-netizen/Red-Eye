@@ -459,7 +459,7 @@ def investigation_report(investigation_id: str) -> str:
                   f"- Source: {entity['source']}",f"- Source URL: {entity.get('source_url') or 'Not supplied'}",
                   f"- Analyst note: {entity.get('note') or 'None'}"]
         attrs=entity.get("attributes") or {}
-        if attrs: lines += ["- Attributes:", "'''json",json.dumps(attrs,ensure_ascii=False,indent=2,default=str),"'''"]
+        if attrs: lines += ["- Attributes:", chr(96)*3+"json",json.dumps(attrs,ensure_ascii=False,indent=2,default=str),chr(96)*3]
         lines.append("")
     ids={e["entity_id"] for e in entities}
     rels=[r for r in list_relationships(limit=5000)
