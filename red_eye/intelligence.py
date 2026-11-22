@@ -103,6 +103,18 @@ def init_intelligence_store() -> None:
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS intel_assessments (
+            assessment_id TEXT PRIMARY KEY,
+            entity_id TEXT,
+            investigation_id TEXT,
+            model TEXT NOT NULL,
+            response_id TEXT,
+            content TEXT NOT NULL,
+            evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_intel_assessments_entity ON intel_assessments(entity_id,created_at);
+        CREATE INDEX IF NOT EXISTS idx_intel_assessments_case ON intel_assessments(investigation_id,created_at);
         CREATE INDEX IF NOT EXISTS idx_intel_alerts_status ON intel_alerts(status,created_at);
         """)
         conn.commit()
@@ -540,3 +552,52 @@ def entity_brief(entity_id: str) -> dict[str, Any]:
         "generated_at":_now(),
         "disclaimer":"This is a deterministic inventory of recorded evidence and missing fields, not an AI prediction, independent verification or proof that unrecorded facts do not exist."
     }
+
+
+
+def entity_dossier(entity_id: str) -> dict[str, Any]:
+    entity=get_entity(entity_id)
+    if not entity: raise ValueError("Entity does not exist.")
+    rels=list_relationships(entity_id,limit=250)
+    evidence=list_evidence(entity_id,limit=250)
+    related_ids={rel["from_entity_id"] for rel in rels}|{rel["to_entity_id"] for rel in rels}
+    related=[get_entity(eid) for eid in related_ids if eid!=entity_id]
+    return {"entity":entity,"relationships":rels,"related_entities":[e for e in related if e],
+            "evidence":evidence,"evidence_brief":entity_brief(entity_id)}
+
+
+def save_assessment(*, content: str, model: str, entity_id: str | None = None,
+                    investigation_id: str | None = None, response_id: str | None = None,
+                    evidence_ids: list[str] | None = None) -> dict[str, Any]:
+    init_intelligence_store()
+    if not entity_id and not investigation_id:
+        raise ValueError("Attach an assessment to an entity or investigation.")
+    if entity_id and not get_entity(entity_id): raise ValueError("Assessment entity does not exist.")
+    if investigation_id and not get_investigation(investigation_id): raise ValueError("Investigation does not exist.")
+    aid=str(uuid.uuid4()); now=_now()
+    with core.connection() as conn:
+        conn.execute("INSERT INTO intel_assessments VALUES(?,?,?,?,?,?,?,?)",
+            (aid,entity_id,investigation_id,str(model)[:120],response_id,str(content)[:30000],
+             _json(evidence_ids or []),now))
+        conn.commit()
+        row=conn.execute("SELECT * FROM intel_assessments WHERE assessment_id=?",(aid,)).fetchone()
+    return dict(row)
+
+
+def list_assessments(*, entity_id: str | None = None, investigation_id: str | None = None,
+                     limit: int = 50) -> list[dict[str, Any]]:
+    init_intelligence_store()
+    clauses=[];params: list[Any]=[]
+    if entity_id: clauses.append("entity_id=?");params.append(entity_id)
+    if investigation_id: clauses.append("investigation_id=?");params.append(investigation_id)
+    where=" WHERE "+" AND ".join(clauses) if clauses else ""
+    params.append(max(1,min(int(limit),200)))
+    with core.connection() as conn:
+        rows=conn.execute(f"SELECT * FROM intel_assessments{where} ORDER BY created_at DESC LIMIT ?",params).fetchall()
+    output=[]
+    for row in rows:
+        item=dict(row)
+        try: item["evidence_ids"]=json.loads(item.pop("evidence_ids_json") or "[]")
+        except ValueError: item["evidence_ids"]=[]
+        output.append(item)
+    return output
