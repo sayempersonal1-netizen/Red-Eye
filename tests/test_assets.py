@@ -21,10 +21,12 @@ def test_bbox_validation_and_query_bounds():
     ("tags", "expected"),
     [
         ({"industrial": "oil_refinery"}, "Refinery"),
-        ({"man_made": "storage_tank"}, "Storage tank"),
+        ({"man_made": "storage_tank", "content": "crude oil"}, "Storage tank"),
         ({"industrial": "oil_terminal"}, "Oil terminal / depot"),
         ({"man_made": "petroleum_well"}, "Oil well"),
-        ({"man_made": "pipeline"}, "Pipeline segment"),
+        ({"man_made": "pipeline", "substance": "crude_oil"}, "Pipeline segment"),
+        ({"man_made": "pipeline", "substance": "gas"}, None),
+        ({"man_made": "storage_tank", "content": "water"}, None),
         ({"amenity": "fuel"}, None),
     ],
 )
@@ -74,3 +76,25 @@ def test_discovery_persists_assets_without_fake_fields(tmp_path, monkeypatch):
     assert "fill_level" not in saved
     assert saved["source"] == "OpenStreetMap"
     assert saved["tags"]["man_made"] == "storage_tank"
+
+
+
+def test_resolve_place_bbox_uses_geocoder_boundary():
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return [{
+                "display_name": "Example Port, Example Country",
+                "boundingbox": ["23.5", "23.8", "90.2", "90.6"],
+            }]
+
+    class HTTP:
+        @staticmethod
+        def get(*args, **kwargs):
+            return Response()
+
+    name, bbox = assets.resolve_place_bbox("Example Port", http=HTTP)
+    assert name == "Example Port, Example Country"
+    assert bbox == (23.5, 90.2, 23.8, 90.6)
