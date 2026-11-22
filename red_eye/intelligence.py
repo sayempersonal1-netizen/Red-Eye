@@ -84,6 +84,26 @@ def init_intelligence_store() -> None:
             note TEXT,
             PRIMARY KEY(investigation_id,entity_id)
         );
+        CREATE TABLE IF NOT EXISTS intel_watchlist (
+            entity_id TEXT PRIMARY KEY,
+            priority TEXT NOT NULL DEFAULT 'normal',
+            note TEXT,
+            added_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS intel_alerts (
+            alert_id TEXT PRIMARY KEY,
+            entity_id TEXT,
+            alert_type TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            title TEXT NOT NULL,
+            detail TEXT,
+            source TEXT NOT NULL,
+            source_url TEXT,
+            status TEXT NOT NULL DEFAULT 'open',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_intel_alerts_status ON intel_alerts(status,created_at);
         """)
         conn.commit()
 
@@ -287,6 +307,13 @@ def add_evidence(
              str(source)[:120],source_url,observed_at,_now(),confidence,_json(metadata or {})))
         conn.commit()
         row=conn.execute("SELECT * FROM intel_evidence WHERE evidence_id=?",(eid,)).fetchone()
+        inserted = conn.execute("SELECT changes()").fetchone()[0] > 0
+        watched = bool(entity_id and conn.execute("SELECT 1 FROM intel_watchlist WHERE entity_id=?",(entity_id,)).fetchone())
+    if inserted and watched:
+        create_alert(entity_id=entity_id,alert_type="new_evidence",severity="info",
+            title=f"New evidence added: {str(title)[:180]}",
+            detail=f"{source}: {str(detail)[:1200]}",
+            source=source,source_url=source_url)
     return dict(row) if row else {}
 
 
@@ -347,3 +374,105 @@ def investigation_entities(investigation_id: str) -> list[dict[str, Any]]:
           JOIN intel_entities e ON e.entity_id=ie.entity_id WHERE ie.investigation_id=?
           ORDER BY ie.added_at DESC""",(investigation_id,)).fetchall()
     return [_entity(row) | {"added_at":row["added_at"],"note":row["note"]} for row in rows]
+
+
+def watch_entity(entity_id: str, priority: str = "normal", note: str = "") -> None:
+    init_intelligence_store()
+    if not get_entity(entity_id):
+        raise ValueError("Entity does not exist.")
+    if priority not in {"low","normal","high","critical"}:
+        raise ValueError("Unsupported watch priority.")
+    with core.connection() as conn:
+        conn.execute("""INSERT INTO intel_watchlist(entity_id,priority,note,added_at) VALUES(?,?,?,?)
+          ON CONFLICT(entity_id) DO UPDATE SET priority=excluded.priority,note=excluded.note""",
+          (entity_id,priority,str(note)[:1000],_now()))
+        conn.commit()
+
+
+def unwatch_entity(entity_id: str) -> None:
+    init_intelligence_store()
+    with core.connection() as conn:
+        conn.execute("DELETE FROM intel_watchlist WHERE entity_id=?",(entity_id,))
+        conn.commit()
+
+
+def list_watchlist() -> list[dict[str, Any]]:
+    init_intelligence_store()
+    with core.connection() as conn:
+        rows=conn.execute("""SELECT w.*,e.name,e.entity_type,e.status AS entity_status
+          FROM intel_watchlist w JOIN intel_entities e ON e.entity_id=w.entity_id
+          ORDER BY CASE w.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,w.added_at DESC""").fetchall()
+    return [dict(row) for row in rows]
+
+
+def create_alert(*, entity_id: str | None, alert_type: str, severity: str,
+                 title: str, detail: str = "", source: str = "RED EYE",
+                 source_url: str | None = None) -> dict[str, Any]:
+    init_intelligence_store()
+    if entity_id and not get_entity(entity_id):
+        raise ValueError("Alert entity does not exist.")
+    if severity not in {"info","low","medium","high","critical"}:
+        raise ValueError("Unsupported alert severity.")
+    aid=str(uuid.uuid4()); now=_now()
+    with core.connection() as conn:
+        conn.execute("INSERT INTO intel_alerts VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+          (aid,entity_id,str(alert_type)[:100],severity,str(title)[:500],str(detail)[:3000],
+           str(source)[:120],source_url,"open",now,now))
+        conn.commit()
+        row=conn.execute("SELECT * FROM intel_alerts WHERE alert_id=?",(aid,)).fetchone()
+    return dict(row)
+
+
+def list_alerts(status: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
+    init_intelligence_store()
+    params: list[Any]=[]
+    where=""
+    if status and status!="All":
+        where=" WHERE status=?";params.append(status)
+    params.append(max(1,min(int(limit),2000)))
+    with core.connection() as conn:
+        rows=conn.execute(f"SELECT * FROM intel_alerts{where} ORDER BY created_at DESC LIMIT ?",params).fetchall()
+    return [dict(row) for row in rows]
+
+
+def update_alert_status(alert_id: str, status: str) -> None:
+    init_intelligence_store()
+    if status not in {"open","acknowledged","resolved"}:
+        raise ValueError("Unsupported alert status.")
+    with core.connection() as conn:
+        conn.execute("UPDATE intel_alerts SET status=?,updated_at=? WHERE alert_id=?",
+                     (status,_now(),alert_id))
+        conn.commit()
+
+
+def investigation_report(investigation_id: str) -> str:
+    case=get_investigation(investigation_id)
+    if not case: raise ValueError("Investigation does not exist.")
+    entities=investigation_entities(investigation_id)
+    lines=[f"# {case['title']}","",f"**Status:** {case['status']}  ",
+           f"**Created:** {case['created_at']}  ",f"**Updated:** {case['updated_at']}","","## Objective",
+           case.get("objective") or "No objective recorded.","","## Entities"]
+    if not entities: lines.append("No entities attached.")
+    for entity in entities:
+        lines += [f"### {entity['name']}",f"- Type: {entity['entity_type']}",
+                  f"- ID: {entity['entity_id']}",f"- Status: {entity['status']}",
+                  f"- Source: {entity['source']}",f"- Source URL: {entity.get('source_url') or 'Not supplied'}",
+                  f"- Analyst note: {entity.get('note') or 'None'}"]
+        attrs=entity.get("attributes") or {}
+        if attrs: lines += ["- Attributes:", "'''json",json.dumps(attrs,ensure_ascii=False,indent=2,default=str),"'''"]
+        lines.append("")
+    ids={e["entity_id"] for e in entities}
+    rels=[r for r in list_relationships(limit=5000)
+          if r["from_entity_id"] in ids or r["to_entity_id"] in ids]
+    lines += ["## Relationships"]
+    if not rels: lines.append("No recorded relationships.")
+    for rel in rels:
+        lines.append(f"- {rel['from_entity_id']} -- {rel['relationship_type']} --> {rel['to_entity_id']}; status: {rel['relationship_status']}; confidence: {rel['confidence']}; source: {rel['source']}; URL: {rel['source_url'] or 'Not supplied'}; note: {rel['description'] or 'None'}")
+    lines += ["","## Evidence"]
+    evidence=[]
+    for eid in ids: evidence.extend(list_evidence(eid,limit=500))
+    if not evidence: lines.append("No entity-specific evidence attached.")
+    for item in evidence:
+        lines.append(f"- {item['title']} -- {item['source']}; observed: {item['observed_at'] or 'Unknown'}; retrieved: {item['retrieved_at']}; confidence: {item['confidence']}; URL: {item['source_url'] or 'Not supplied'}. {item['detail'] or ''}")
+    lines += ["","## Limitations","This report contains recorded source observations and analyst-entered relationships only. It is not an automated verification of claims. Missing data is not evidence of absence; inferred and disputed relationships retain their stated status."]
+    return "\\n".join(lines)
