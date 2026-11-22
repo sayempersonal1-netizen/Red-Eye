@@ -767,6 +767,37 @@ with tabs[6]:
                     st.dataframe(pd.DataFrame([{"Evidence":e["title"],"Type":e["evidence_type"],"Source":e["source"],"Observed":e["observed_at"],"Retrieved":e["retrieved_at"],"Confidence":e["confidence"],"URL":e["source_url"]} for e in ev]),hide_index=True,use_container_width=True)
                 else:
                     st.caption("No entity-specific evidence has been attached.")
+                openai_key=core.secret("OPENAI_API_KEY",APP_SECRETS)
+                openai_model=core.secret("OPENAI_MODEL",APP_SECRETS) or "gpt-6.2-astra"
+                if openai_key:
+                    if st.button("GENERATE AI INTELLIGENCE ASSESSMENT",key="ai_entity_"+selected_entity_id):
+                        try:
+                            dossier=intelligence.entity_dossier(selected_entity_id)
+                            compact={
+                                "entity":dossier["entity"],
+                                "relationships":dossier["relationships"][:60],
+                                "related_entities":[{"entity_id":e["entity_id"],"name":e["name"],"entity_type":e["entity_type"],"status":e["status"],"source":e["source"]} for e in dossier["related_entities"][:40]],
+                                "evidence":[{k:e.get(k) for k in ("evidence_id","evidence_type","title","detail","source","source_url","observed_at","retrieved_at","confidence")} for e in dossier["evidence"][:80]],
+                                "evidence_brief":dossier["evidence_brief"],
+                            }
+                            with st.spinner("Analyzing only the recorded entity evidence…"):
+                                ai_result=research.openai_intelligence_assessment(json.dumps(compact,ensure_ascii=False,default=str)[:28000],
+                                    openai_key,model=openai_model)
+                            saved=intelligence.save_assessment(content=ai_result["text"],model=ai_result["model"],
+                                entity_id=selected_entity_id,response_id=ai_result.get("response_id"),
+                                evidence_ids=[e["evidence_id"] for e in dossier["evidence"][:80]])
+                            st.session_state["red_eye_latest_entity_assessment"]=saved["assessment_id"]
+                        except Exception as exc:
+                            st.error(str(exc))
+                else:
+                    st.caption("Optional AI assessment is not configured. Add OPENAI_API_KEY to Streamlit secrets; no model request is made without pressing the assessment button.")
+                prior_assessments=intelligence.list_assessments(entity_id=selected_entity_id,limit=10)
+                if prior_assessments:
+                    with st.expander("SAVED AI ASSESSMENTS",expanded=True):
+                        for assessment in prior_assessments:
+                            st.caption(f"{assessment['created_at']} · {assessment['model']} · {len(assessment['evidence_ids'])} evidence references")
+                            st.markdown(assessment["content"])
+                            st.divider()
         st.markdown("---")
         st.markdown("#### Record a relationship")
         if len(entities) >= 2:
