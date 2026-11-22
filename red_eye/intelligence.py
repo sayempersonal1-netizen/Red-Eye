@@ -170,42 +170,54 @@ def list_entities(*, entity_type: str | None = None, query: str | None = None, l
 def sync_existing_records() -> dict[str, int]:
     """Index only records already stored locally; performs no network requests."""
     init_intelligence_store()
-    asset_count = vessel_count = evidence_count = 0
-    for asset in __import__("red_eye.assets", fromlist=["list_assets"]).list_assets(limit=5000):
-        upsert_entity(
-            asset["asset_id"], "facility_asset", asset["name"],
-            latitude=asset["latitude"], longitude=asset["longitude"],
-            status="mapped_unverified", attributes={"asset_type":asset["asset_type"],"osm_tags":asset.get("tags",{})},
-            source=asset["source"], source_url=asset["source_url"], source_updated_at=asset.get("source_updated_at"),
-        )
-        asset_count += 1
-    for vessel in core.vessel_positions(limit=10000):
-        entity_id = f"vessel:mmsi:{vessel['mmsi']}"
-        name = (vessel.get("ship_name") or "").strip() or f"Vessel MMSI {vessel['mmsi']}"
-        upsert_entity(
-            entity_id, "vessel", name, aliases=[vessel["mmsi"]],
-            latitude=vessel["latitude"], longitude=vessel["longitude"],
-            status="ais_observed", attributes={
-                "mmsi":vessel["mmsi"],"imo":vessel.get("imo"),"ship_type":vessel.get("ship_type"),
+    from .assets import list_assets
+    assets = list_assets(limit=5000)
+    vessels = core.vessel_positions(limit=10000)
+    observations = core.observations(limit=5000)
+    now = _now()
+    with core._DB_LOCK, core.connection() as conn:
+        for asset in assets:
+            conn.execute("""
+            INSERT INTO intel_entities(entity_id,entity_type,name,aliases_json,country,latitude,longitude,status,
+              attributes_json,source,source_url,source_updated_at,first_seen_at,last_seen_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(entity_id) DO UPDATE SET name=excluded.name,latitude=excluded.latitude,
+              longitude=excluded.longitude,status=excluded.status,attributes_json=excluded.attributes_json,
+              source_updated_at=excluded.source_updated_at,last_seen_at=excluded.last_seen_at
+            """,(asset["asset_id"],"facility_asset",asset["name"],"[]",None,asset["latitude"],asset["longitude"],
+                 "mapped_unverified",_json({"asset_type":asset["asset_type"],"osm_tags":asset.get("tags",{})}),
+                 asset["source"],asset["source_url"],asset.get("source_updated_at"),now,now))
+        for vessel in vessels:
+            entity_id=f"vessel:mmsi:{vessel['mmsi']}"
+            name=(vessel.get("ship_name") or "").strip() or f"Vessel MMSI {vessel['mmsi']}"
+            attributes={"mmsi":vessel["mmsi"],"imo":vessel.get("imo"),"ship_type":vessel.get("ship_type"),
                 "call_sign":vessel.get("call_sign"),"destination_reported":vessel.get("destination"),
                 "speed_knots":vessel.get("sog"),"course_degrees":vessel.get("cog"),
-                "position_observed_at":vessel.get("observed_at"),"position_retrieved_at":vessel.get("retrieved_at"),
-            }, source="AISstream", source_url="https://www.aisstream.io/")
-        vessel_count += 1
-    # Preserve individual source records as evidence without interpreting them as incidents.
-    observations = core.observations(limit=5000)
-    for obs in observations:
-        evidence_id = f"observation:{obs['id']}"
-        add_evidence(
-            evidence_id=evidence_id, entity_id=None, evidence_type="market_or_economic_observation",
-            title=f"{obs['metric']} · {obs['value']} {obs.get('unit') or ''}".strip(),
-            detail=f"Provider observation dated {obs.get('observed_at')}; retrieved {obs.get('retrieved_at')}.",
-            source=obs["provider"], observed_at=obs.get("observed_at"),
-            confidence=1.0, metadata={"metric":obs["metric"],"value":obs["value"],"unit":obs.get("unit"),
-                                     "session_id":obs.get("session_id"),"cycle":obs.get("cycle_number")},
-        )
-        evidence_count += 1
-    return {"assets_indexed":asset_count,"vessel_records_indexed":vessel_count,"observations_indexed":evidence_count}
+                "position_observed_at":vessel.get("observed_at"),"position_retrieved_at":vessel.get("retrieved_at")}
+            conn.execute("""
+            INSERT INTO intel_entities(entity_id,entity_type,name,aliases_json,country,latitude,longitude,status,
+              attributes_json,source,source_url,source_updated_at,first_seen_at,last_seen_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(entity_id) DO UPDATE SET name=excluded.name,latitude=excluded.latitude,
+              longitude=excluded.longitude,status=excluded.status,attributes_json=excluded.attributes_json,
+              last_seen_at=excluded.last_seen_at
+            """,(entity_id,"vessel",name,_json([vessel["mmsi"]]),None,vessel["latitude"],vessel["longitude"],
+                 "ais_observed",_json(attributes),"AISstream","https://www.aisstream.io/",
+                 vessel.get("observed_at"),now,now))
+        for obs in observations:
+            evidence_id=f"observation:{obs['id']}"
+            conn.execute("""
+            INSERT OR IGNORE INTO intel_evidence(evidence_id,entity_id,evidence_type,title,detail,source,
+              source_url,observed_at,retrieved_at,confidence,metadata_json)
+            VALUES(?,NULL,?,?,?,?,?,?,?,1.0,?)
+            """,(evidence_id,"market_or_economic_observation",
+                 f"{obs['metric']} · {obs['value']} {obs.get('unit') or ''}".strip(),
+                 f"Provider observation dated {obs.get('observed_at')}; retrieved {obs.get('retrieved_at')}.",
+                 obs["provider"],None,obs.get("observed_at"),now,
+                 _json({"metric":obs["metric"],"value":obs["value"],"unit":obs.get("unit"),
+                        "session_id":obs.get("session_id"),"cycle":obs.get("cycle_number")})))
+        conn.commit()
+    return {"assets_indexed":len(assets),"vessel_records_indexed":len(vessels),"observations_indexed":len(observations)}
 
 
 def create_relationship(
