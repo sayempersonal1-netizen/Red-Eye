@@ -8,6 +8,8 @@ from typing import Any
 
 from . import core
 
+_INTEL_DB_INITIALIZED_FOR: str | None = None
+
 
 def _now() -> str:
     return core.iso()
@@ -18,6 +20,10 @@ def _json(value: Any) -> str:
 
 
 def init_intelligence_store() -> None:
+    global _INTEL_DB_INITIALIZED_FOR
+    db_identity = str(core.DB_PATH)
+    if _INTEL_DB_INITIALIZED_FOR == db_identity:
+        return
     core.init_db()
     with core.connection() as conn:
         conn.executescript("""
@@ -118,6 +124,7 @@ def init_intelligence_store() -> None:
         CREATE INDEX IF NOT EXISTS idx_intel_alerts_status ON intel_alerts(status,created_at);
         """)
         conn.commit()
+    _INTEL_DB_INITIALIZED_FOR = db_identity
 
 
 def upsert_entity(
