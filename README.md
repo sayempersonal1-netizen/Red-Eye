@@ -27,6 +27,8 @@ FRED_API_KEY = "your-fred-key"
 NASA_FIRMS_MAP_KEY = "your-firms-map-key"
 AISSTREAM_API_KEY = "your-aisstream-key"
 ALPHAVANTAGE_API_KEY = "your-alpha-vantage-key"
+OPENWEATHER_API_KEY = "your-openweather-key"
+PLANET_API_KEY = "your-planet-key"
 ```
 
 Supported in this build:
