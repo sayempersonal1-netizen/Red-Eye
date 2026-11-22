@@ -99,3 +99,32 @@ def world_bank_country_indicators(country_code: str, *, http: Any = HTTP) -> dic
     return {"country_code":code,"country":results[0]["country"] if results else code,
             "retrieved_at":time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime()),
             "source":"World Bank Indicators API v2","results":results}
+
+
+
+def operational_weather(latitude: float, longitude: float, api_key: str, *, http: Any = HTTP) -> dict[str, Any]:
+    """Explicitly retrieve current OpenWeather conditions for a selected geolocated entity."""
+    if not (-90 <= float(latitude) <= 90 and -180 <= float(longitude) <= 180):
+        raise ValueError("Coordinates are outside valid geographic bounds.")
+    key=str(api_key or "").strip()
+    if not key:
+        raise ValueError("OpenWeather API key is not configured in the app secrets.")
+    response=http.get("https://api.openweathermap.org/data/2.5/weather",
+        params={"lat":float(latitude),"lon":float(longitude),"appid":key,"units":"metric"},
+        timeout=(8,20))
+    response.raise_for_status()
+    payload=response.json()
+    weather=(payload.get("weather") or [{}])[0]
+    main=payload.get("main") or {}
+    wind=payload.get("wind") or {}
+    sys=payload.get("sys") or {}
+    return {
+        "location":payload.get("name") or "Selected coordinates",
+        "country":sys.get("country"),"temperature_c":main.get("temp"),
+        "feels_like_c":main.get("feels_like"),"humidity_pct":main.get("humidity"),
+        "pressure_hpa":main.get("pressure"),"wind_speed_mps":wind.get("speed"),
+        "wind_gust_mps":wind.get("gust"),"conditions":weather.get("description"),
+        "visibility_m":payload.get("visibility"),"observed_at":payload.get("dt"),
+        "source":"OpenWeather Current Weather API",
+        "source_url":"https://openweathermap.org/current",
+    }
