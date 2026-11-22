@@ -677,6 +677,21 @@ with tabs[6]:
                 pcols[2].metric("Country", selected_entity.get("country") or "Not reported")
                 pcols[3].metric("Coordinates", f"{selected_entity['latitude']:.4f}, {selected_entity['longitude']:.4f}" if selected_entity.get("latitude") is not None and selected_entity.get("longitude") is not None else "Not reported")
                 st.caption(f"Entity ID: {selected_entity['entity_id']} · Source: {selected_entity['source']} · Last indexed: {selected_entity['last_seen_at']}")
+                brief=intelligence.entity_brief(selected_entity_id)
+                with st.expander("AUTOMATED EVIDENCE BRIEF · RECORDED FACTS & GAPS",expanded=True):
+                    bc=st.columns(4)
+                    bc[0].metric("Evidence records",brief["evidence_count"])
+                    bc[1].metric("Distinct sources",brief["source_count"])
+                    bc[2].metric("Recorded links",brief["relationship_count"])
+                    bc[3].metric("Evidence coverage",brief["evidence_coverage"].upper())
+                    st.caption("Sources: "+(", ".join(brief["sources"]) if brief["sources"] else "None recorded"))
+                    if brief["gaps"]:
+                        st.markdown("**Information gaps**")
+                        for gap in brief["gaps"]:
+                            st.markdown("- "+gap)
+                    else:
+                        st.caption("No gaps detected by the current basic completeness checks.")
+                    st.caption(brief["disclaimer"])
                 if selected_entity.get("source_url"):
                     st.link_button("OPEN SOURCE RECORD", selected_entity["source_url"])
                 watched_ids={item["entity_id"] for item in intelligence.list_watchlist()}
