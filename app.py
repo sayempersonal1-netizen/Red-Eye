@@ -6,7 +6,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from red_eye.assets import ASSET_TYPES, discover_assets, get_asset, list_assets, resolve_place_bbox
-from red_eye import intelligence, research
+from red_eye import core, intelligence, research
 
 from red_eye.core import (
     credentials_status, get_active_session, get_latest_session, init_db,
