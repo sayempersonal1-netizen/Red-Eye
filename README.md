@@ -92,10 +92,13 @@ The workbench now includes:
 - **Investigations** — create case workspaces, define objectives and attach entities with analyst notes.
 - **Watchlists and alerts** — prioritize entities and generate informational alerts when new evidence is attached to a watched entity; acknowledge or resolve alerts.
 - **Open-source research** — explicitly search GDELT news and retrieve World Bank country indicators. Results are attributed and remain leads/context rather than automatic facts.
+- **Corporate identity** — search GLEIF legal entities and import published LEI records plus reported direct/ultimate accounting-consolidation parents and direct children. These are not beneficial-owner or equity-percentage disclosures.
+- **Satellite catalog** — search Planet imagery intersecting selected entity coordinates and retrieve authenticated scene thumbnails. Catalog lookup does not activate paid assets or place orders.
+- **OPIE connection** — verify the documented OPIE authentication ping; data endpoints are not guessed where the public reference cannot be read reliably.
 - **Operational weather** — explicitly fetch current OpenWeather conditions at a selected geolocated entity when the key is configured.
-- **Reports and exports** — export investigation reports as Markdown, plus entity and relationship catalogues as CSV.
+- **Reports and exports** — export investigation reports as Markdown, plus entity, relationship, evidence and alert registers as CSV.
 
-The standard report builder is deterministic and source-led. Optional OpenAI-powered entity and case assessments are available only when an API key is configured and an analyst explicitly clicks Generate; these are model outputs, not verified facts. Cross-source entity resolution, tanker cargo verification, global continuous vessel tracking, pipeline geometry, satellite-based tank fill estimates, refinery operating-state inference, trade-flow reconciliation, company ownership/financial profiles, and production-grade always-on collection remain future work. These require additional trusted sources, paid datasets or dedicated persistent infrastructure. No missing value is replaced with a fabricated one.
+The standard report builder is deterministic and source-led. Optional OpenAI-powered entity and case assessments are available only when an API key is configured and an analyst explicitly clicks Generate; these are model outputs, not verified facts. Cross-source entity resolution, tanker cargo verification, global continuous vessel tracking, pipeline geometry, satellite-based tank fill estimates, refinery operating-state inference, trade-flow reconciliation, comprehensive company ownership/financial profiles beyond GLEIF accounting-consolidation records, trade-flow reconciliation, and production-grade always-on collection remain future work. These require additional trusted sources, paid datasets or dedicated persistent infrastructure. No missing value is replaced with a fabricated one.
 
 ## Tests
 
