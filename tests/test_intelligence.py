@@ -123,3 +123,18 @@ def test_entity_brief_reports_evidence_coverage_and_unknowns(tmp_path, monkeypat
     assert brief["evidence_count"] == 0
     assert any("destination" in gap for gap in brief["gaps"])
     assert "not an AI prediction" in brief["disclaimer"]
+
+
+
+def test_assessment_is_saved_against_entity_and_case(tmp_path, monkeypatch):
+    _db(tmp_path, monkeypatch)
+    entity=intelligence.upsert_entity("asset:ai","facility","Assessment Facility")
+    case=intelligence.create_investigation("AI review","Review facility evidence.")
+    intelligence.attach_entity(case["investigation_id"],entity["entity_id"])
+    saved=intelligence.save_assessment(content="OBSERVED: source record exists.",model="test-model",
+        entity_id=entity["entity_id"],response_id="resp-1",evidence_ids=["ev-1"])
+    assert saved["response_id"]=="resp-1"
+    assert intelligence.list_assessments(entity_id=entity["entity_id"])[0]["evidence_ids"]==["ev-1"]
+    case_saved=intelligence.save_assessment(content="UNKNOWN: ownership.",model="test-model",
+        investigation_id=case["investigation_id"])
+    assert case_saved["investigation_id"]==case["investigation_id"]
