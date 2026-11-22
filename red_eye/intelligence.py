@@ -195,6 +195,8 @@ def sync_existing_records() -> dict[str, int]:
     vessels = core.vessel_positions(limit=10000)
     observations = core.observations(limit=5000)
     now = _now()
+    pending_alerts: list[tuple[str,str,str,str | None]] = []
+    evidence_count = 0
     with core._DB_LOCK, core.connection() as conn:
         for asset in assets:
             conn.execute("""
@@ -207,6 +209,17 @@ def sync_existing_records() -> dict[str, int]:
             """,(asset["asset_id"],"facility_asset",asset["name"],"[]",None,asset["latitude"],asset["longitude"],
                  "mapped_unverified",_json({"asset_type":asset["asset_type"],"osm_tags":asset.get("tags",{})}),
                  asset["source"],asset["source_url"],asset.get("source_updated_at"),now,now))
+            cur=conn.execute("""INSERT OR IGNORE INTO intel_evidence(evidence_id,entity_id,evidence_type,title,detail,
+              source,source_url,observed_at,retrieved_at,confidence,metadata_json)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+              ("asset-source:"+asset["asset_id"],asset["asset_id"],"mapped_asset_record",
+               asset["name"],"Mapped OSM feature; tags do not independently confirm operating status, ownership, capacity or inventory.",
+               asset["source"],asset["source_url"],asset.get("source_updated_at"),now,None,
+               _json({"asset_type":asset["asset_type"],"latitude":asset["latitude"],"longitude":asset["longitude"],
+                      "tags":asset.get("tags",{})})))
+            if cur.rowcount: evidence_count += 1
+            if cur.rowcount and conn.execute("SELECT 1 FROM intel_watchlist WHERE entity_id=?",(asset["asset_id"],)).fetchone():
+                pending_alerts.append((asset["asset_id"],"New mapped source record: "+asset["name"],"OpenStreetMap",asset["source_url"]))
         for vessel in vessels:
             entity_id=f"vessel:mmsi:{vessel['mmsi']}"
             name=(vessel.get("ship_name") or "").strip() or f"Vessel MMSI {vessel['mmsi']}"
@@ -224,6 +237,20 @@ def sync_existing_records() -> dict[str, int]:
             """,(entity_id,"vessel",name,_json([vessel["mmsi"]]),None,vessel["latitude"],vessel["longitude"],
                  "ais_observed",_json(attributes),"AISstream","https://www.aisstream.io/",
                  vessel.get("observed_at"),now,now))
+            vessel_evidence_id=f"ais-position:{vessel['id']}"
+            cur=conn.execute("""INSERT OR IGNORE INTO intel_evidence(evidence_id,entity_id,evidence_type,title,detail,
+              source,source_url,observed_at,retrieved_at,confidence,metadata_json)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+              (vessel_evidence_id,entity_id,"ais_position_observation",
+               f"AIS position observation · {name}",
+               f"Received position {vessel['latitude']:.5f}, {vessel['longitude']:.5f}; speed {vessel.get('sog')}; course {vessel.get('cog')}; broadcast destination field: {vessel.get('destination') or 'not reported'}.",
+               "AISstream","https://www.aisstream.io/documentation/",vessel.get("observed_at"),
+               vessel.get("retrieved_at") or now,1.0,
+               _json({"mmsi":vessel["mmsi"],"imo":vessel.get("imo"),"ship_type":vessel.get("ship_type"),
+                      "latitude":vessel["latitude"],"longitude":vessel["longitude"],"destination_reported":vessel.get("destination")})))
+            if cur.rowcount: evidence_count += 1
+            if cur.rowcount and conn.execute("SELECT 1 FROM intel_watchlist WHERE entity_id=?",(entity_id,)).fetchone():
+                pending_alerts.append((entity_id,"New AIS position received: "+name,"AISstream","https://www.aisstream.io/documentation/"))
         for obs in observations:
             evidence_id=f"observation:{obs['id']}"
             conn.execute("""
@@ -237,7 +264,12 @@ def sync_existing_records() -> dict[str, int]:
                  _json({"metric":obs["metric"],"value":obs["value"],"unit":obs.get("unit"),
                         "session_id":obs.get("session_id"),"cycle":obs.get("cycle_number")})))
         conn.commit()
-    return {"assets_indexed":len(assets),"vessel_records_indexed":len(vessels),"observations_indexed":len(observations)}
+    for entity_id,title,source,source_url in pending_alerts:
+        create_alert(entity_id=entity_id,alert_type="new_source_observation",severity="info",
+            title=title,detail="A new source record was indexed. Review the underlying evidence before drawing conclusions.",
+            source=source,source_url=source_url)
+    return {"assets_indexed":len(assets),"vessel_records_indexed":len(vessels),
+            "observations_indexed":len(observations),"evidence_records_indexed":evidence_count}
 
 
 def create_relationship(
