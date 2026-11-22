@@ -75,6 +75,32 @@ div[data-testid="stAlert"] { border-radius:9px; }
  div[data-baseweb="tab-list"] { overflow-x:auto; flex-wrap:nowrap; }
 }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { transition:none !important; animation:none !important; scroll-behavior:auto !important; } }
+
+/* RED EYE analyst workbench visual system */
+:root { --bg:#080b0f; --panel:#0e141b; --raised:#141c25; --line:#26313d; --text:#e8edf2; --muted:#9ba8b5; --quiet:#657483; --red:#d94b48; --cyan:#79b9c5; }
+.block-container { max-width:1840px; padding-top:.75rem; }
+[data-testid="stSidebar"] { background:#090e14; border-right:1px solid #202b36; }
+.brand { font-size:19px; letter-spacing:.17em; }
+[data-testid="stTabs"] { border:1px solid #26313d; border-radius:10px; background:#0b1016; padding:5px 7px 0; }
+div[data-baseweb="tab-list"] { gap:3px; border:0; background:transparent; }
+button[data-baseweb="tab"] { border-radius:6px 6px 0 0; padding:11px 15px; font:500 12px 'DM Mono',monospace; letter-spacing:.015em; }
+button[data-baseweb="tab"][aria-selected="true"] { background:#17212b; border-bottom:2px solid var(--red); color:#f1f4f7; }
+[data-testid="stMetric"] { background:linear-gradient(145deg,#111923,#0d131a); border:1px solid #283441; border-radius:7px; min-height:100px; padding:13px 15px; }
+[data-testid="stMetricLabel"] { text-transform:uppercase; letter-spacing:.075em; font-size:10px; }
+[data-testid="stMetricValue"] { font-size:1.55rem; letter-spacing:-.035em; }
+div[data-testid="stVerticalBlockBorderWrapper"] { border-radius:7px; background:#0e141b; border-color:#26313d; }
+[data-testid="stDataFrame"] { border:1px solid #283441; border-radius:7px; }
+.stButton > button, .stDownloadButton > button, [data-testid="stLinkButton"] a { border-radius:5px; font:500 11px 'DM Mono',monospace; letter-spacing:.04em; min-height:38px; }
+.stButton > button[kind="primary"] { background:#b93f3c; border-color:#d6534e; }
+.stButton > button[kind="primary"]:hover { background:#d14a45; }
+.eyebrow { letter-spacing:.16em; font-size:10px; color:#8b9aa8; }
+.workspace-head { display:flex; justify-content:space-between; align-items:flex-end; gap:18px; padding:12px 0 17px; border-bottom:1px solid #27313c; margin-bottom:16px; }
+.workspace-kicker { font:500 10px 'DM Mono',monospace; color:#8a98a6; letter-spacing:.16em; text-transform:uppercase; }
+.workspace-title { font:500 clamp(24px,3vw,34px) 'IBM Plex Sans',sans-serif; color:#f1f4f7; letter-spacing:-.045em; margin-top:5px; }
+.workspace-sub { font:12px 'IBM Plex Sans',sans-serif; color:#93a0ad; margin-top:5px; }
+.workspace-meta { text-align:right; color:#91a0ad; font:10px 'DM Mono',monospace; line-height:1.9; white-space:nowrap; }
+@media(max-width:760px) { .workspace-head { align-items:flex-start; flex-direction:column; gap:7px; } .workspace-meta { text-align:left; } button[data-baseweb="tab"] { padding:9px 10px; font-size:10px; } }
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -184,9 +210,10 @@ def source_freshness(session_id: str | None):
         latest.setdefault(row["provider"], row)
     return list(latest.values())
 
-st.markdown('<div class="eyebrow">Oil intelligence / Global operating picture</div>', unsafe_allow_html=True)
-st.title("Oil intelligence")
-st.markdown("Investigate crude markets, physical infrastructure and observed activity across the global oil system.")
+active_session_at_header = get_active_session()
+header_state = "COLLECTION ACTIVE" if active_session_at_header else "STANDBY · COLLECTION OFF"
+header_cycle = f"CYCLE {session_progress(active_session_at_header)['completed']}/12" if active_session_at_header else "NO LIVE REQUESTS"
+st.markdown(f"""<div class="workspace-head"><div><div class="workspace-kicker">RED EYE / GLOBAL INTELLIGENCE SYSTEM / OIL SECTOR</div><div class="workspace-title">Intelligence workspace</div><div class="workspace-sub">Investigate assets, follow evidence and examine the physical oil system.</div></div><div class="workspace-meta">WORKSPACE&nbsp; OIL-01<br>{header_state}<br>{header_cycle}</div></div>""", unsafe_allow_html=True)
 
 @st.fragment(run_every="15s")
 def live_controls():
@@ -216,7 +243,7 @@ def live_controls():
 
 live_controls()
 
-tabs = st.tabs(["Global overview", "Crude markets", "Shipping", "Storage & infrastructure", "Evidence & sources", "History"])
+tabs = st.tabs(["01  Overview", "02  Markets", "03  Maritime", "04  Assets", "05  Evidence", "06  Archive"])
 
 with tabs[0]:
     session = get_active_session()
